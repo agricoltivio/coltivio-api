@@ -572,6 +572,13 @@
       "plot": "Schlag",
       "animal": "Tier"
     },
-    "page": "Seite {{page}} von {{total}}"
+    "page": "Seite {{page}} von {{total}}",
+    "precipitation": {
+      "title": "Niederschlag",
+      "month": "Monat",
+      "total": "Total",
+      "source_meteoswiss": "Werte teilweise von MeteoSchweiz (Station {{stations}}), Quelle: MeteoSchweiz",
+      "no_data": "Keine Niederschlagswerte in diesem Zeitraum."
+    }
   }
 }

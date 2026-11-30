@@ -23,7 +23,11 @@ export const downloadJournalReport = farmEndpointFactory.build({
     const types = input.types ? readableTypes.filter((type) => input.types?.includes(type)) : readableTypes;
     const { buffer, fileName } = await ctx.journalReports.generateReportBuffer(
       { types, fromDate: input.fromDate, toDate: input.toDate },
-      input.includeImages
+      {
+        includeImages: input.includeImages,
+        // precipitation needs field calendar access, like plot journals
+        includePrecipitation: readableTypes.includes("plot"),
+      }
     );
     return { base64: buffer.toString("base64"), fileName };
   },

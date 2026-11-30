@@ -572,6 +572,13 @@
       "plot": "Parcelle",
       "animal": "Animal"
     },
-    "page": "Page {{page}} sur {{total}}"
+    "page": "Page {{page}} sur {{total}}",
+    "precipitation": {
+      "title": "Précipitations",
+      "month": "Mois",
+      "total": "Total",
+      "source_meteoswiss": "Valeurs en partie de MétéoSuisse (station {{stations}}), source : MétéoSuisse",
+      "no_data": "Aucune valeur de précipitations pendant cette période."
+    }
   }
 }

@@ -5,6 +5,7 @@ import { breedingApi } from "../animals/breeding";
 import { plotJournalApi } from "../plots/plot-journal";
 import { farmJournalApi } from "../farm/farm-journal";
 import { journalApi } from "../journal/journal";
+import { precipitationApi } from "../weather/precipitation";
 import { dashboardApi } from "../dashboard/dashboard";
 import { contactsApi } from "../contacts/contacts";
 import { cropRotationsApi } from "../crop-rotations/crop-rotations";
@@ -86,6 +87,7 @@ export function sessionApi(db: RlsDb, t: TFunction, locale: string) {
     plotJournal: plotJournalApi(db),
     farmJournal: farmJournalApi(db),
     journal: journalApi(db),
+    precipitation: precipitationApi(db),
     earTags: earTagsApi(db),
     drugs: drugsApi(db),
     treatments: treatmentsApi(db),

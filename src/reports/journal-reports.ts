@@ -4,6 +4,7 @@ import { TFunction } from "i18next";
 import { captureException } from "@sentry/node";
 import { CombinedJournalEntry, CombinedJournalFilter, JournalEntryType, journalApi } from "../journal/journal";
 import { RlsDb } from "../db/db";
+import { precipitationApi, PrecipitationMonthlyTotal } from "../weather/precipitation";
 import { animalJournalStorage, farmJournalStorage, plotJournalStorage } from "../supabase/supabase";
 
 const PAGE_MARGIN = 50;
@@ -110,6 +111,78 @@ export function layoutImageRows(
 
 export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "de") {
   const journal = journalApi(rlsDb);
+  const precipitation = precipitationApi(rlsDb);
+
+  // Monthly precipitation totals as a table with a total per year, after the entries
+  function drawPrecipitationTable(
+    doc: PDFKit.PDFDocument,
+    monthlyTotals: PrecipitationMonthlyTotal[],
+    importStations: string[],
+    contentWidth: number
+  ) {
+    const rowHeight = 18;
+    const tableHeight = (monthlyTotals.length + 4) * rowHeight;
+    if (doc.y + Math.min(tableHeight, 200) > doc.page.height - PAGE_MARGIN) doc.addPage();
+    doc.moveDown(1);
+    doc
+      .fillColor(COLORS.accent)
+      .font("Helvetica-Bold")
+      .fontSize(14)
+      .text(t("journal_report.precipitation.title"), PAGE_MARGIN);
+    doc.moveDown(0.5);
+    if (monthlyTotals.length === 0) {
+      doc.fillColor(COLORS.text).font("Helvetica").fontSize(10).text(t("journal_report.precipitation.no_data"));
+      return;
+    }
+    const amountX = PAGE_MARGIN + contentWidth - 120;
+    const drawRow = (label: string, amount: string, bold: boolean) => {
+      if (doc.y + rowHeight > doc.page.height - PAGE_MARGIN) doc.addPage();
+      const y = doc.y;
+      doc
+        .fillColor(COLORS.text)
+        .font(bold ? "Helvetica-Bold" : "Helvetica")
+        .fontSize(10)
+        .text(label, PAGE_MARGIN, y, { width: amountX - PAGE_MARGIN, lineBreak: false });
+      doc.text(amount, amountX, y, { width: 120, align: "right", lineBreak: false });
+      doc
+        .moveTo(PAGE_MARGIN, y + rowHeight - 4)
+        .lineTo(PAGE_MARGIN + contentWidth, y + rowHeight - 4)
+        .strokeColor(COLORS.rule)
+        .lineWidth(0.5)
+        .stroke();
+      doc.y = y + rowHeight;
+    };
+    const formatMm = (amountMm: number) =>
+      `${amountMm.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mm`;
+    const years = [...new Set(monthlyTotals.map((total) => total.year))];
+    for (const year of years) {
+      const ofYear = monthlyTotals.filter((total) => total.year === year);
+      for (const total of ofYear) {
+        const monthLabel = new Date(Date.UTC(total.year, total.month - 1, 1)).toLocaleDateString(locale, {
+          month: "long",
+          year: "numeric",
+          timeZone: "UTC",
+        });
+        drawRow(monthLabel, formatMm(total.amountMm), false);
+      }
+      drawRow(
+        `${t("journal_report.precipitation.total")} ${year}`,
+        formatMm(ofYear.reduce((sum, total) => sum + total.amountMm, 0)),
+        true
+      );
+    }
+    if (importStations.length > 0) {
+      doc.moveDown(0.5);
+      doc
+        .fillColor(COLORS.muted)
+        .font("Helvetica")
+        .fontSize(8)
+        .text(
+          t("journal_report.precipitation.source_meteoswiss", { stations: importStations.join(", ") }),
+          PAGE_MARGIN
+        );
+    }
+  }
 
   function formatDate(date: Date, options: Intl.DateTimeFormatOptions) {
     // stored dates are midnight UTC
@@ -134,9 +207,21 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
      */
     async generateReportBuffer(
       filter: CombinedJournalFilter & { fromDate: Date; toDate: Date },
-      includeImages: boolean
+      options: { includeImages: boolean; includePrecipitation: boolean }
     ): Promise<{ buffer: Buffer; fileName: string }> {
       const entries = (await journal.listEntries(filter, null, null)).reverse();
+      const { includeImages, includePrecipitation } = options;
+
+      // Precipitation: monthly totals, and the MeteoSwiss stations the values came from
+      const [monthlyTotals, measurements] = includePrecipitation
+        ? await Promise.all([
+            precipitation.monthlyTotals(filter.fromDate, filter.toDate),
+            precipitation.listMeasurements(filter.fromDate, filter.toDate),
+          ])
+        : [[], []];
+      const importStations = [
+        ...new Set(measurements.flatMap((measurement) => (measurement.stationAbbr ? [measurement.stationAbbr] : []))),
+      ];
 
       // All images up front, downloaded a few at a time (the PDF is drawn synchronously)
       const imagesByEntry = new Map<string, ReportImage[]>();
@@ -235,6 +320,10 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
               .text(entry.content, PAGE_MARGIN, doc.y, { width: contentWidth, paragraphGap: 3, lineGap: 1.5 });
           }
           doc.moveDown(1.4);
+        }
+
+        if (includePrecipitation) {
+          drawPrecipitationTable(doc, monthlyTotals, importStations, contentWidth);
         }
 
         // Page numbers in the footer

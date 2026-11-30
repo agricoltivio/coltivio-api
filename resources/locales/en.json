@@ -572,6 +572,13 @@
       "plot": "Plot",
       "animal": "Animal"
     },
-    "page": "Page {{page}} of {{total}}"
+    "page": "Page {{page}} of {{total}}",
+    "precipitation": {
+      "title": "Precipitation",
+      "month": "Month",
+      "total": "Total",
+      "source_meteoswiss": "Values partly from MeteoSwiss (station {{stations}}), source: MeteoSwiss",
+      "no_data": "No precipitation values in this period."
+    }
   }
 }

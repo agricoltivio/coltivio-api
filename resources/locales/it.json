@@ -572,6 +572,13 @@
       "plot": "Particella",
       "animal": "Animale"
     },
-    "page": "Pagina {{page}} di {{total}}"
+    "page": "Pagina {{page}} di {{total}}",
+    "precipitation": {
+      "title": "Precipitazioni",
+      "month": "Mese",
+      "total": "Totale",
+      "source_meteoswiss": "Valori in parte da MeteoSvizzera (stazione {{stations}}), fonte: MeteoSvizzera",
+      "no_data": "Nessun valore di precipitazioni in questo periodo."
+    }
   }
 }
