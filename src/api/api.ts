@@ -4,6 +4,7 @@ import { animalWeightsApi } from "../animals/animal-weights";
 import { breedingApi } from "../animals/breeding";
 import { plotJournalApi } from "../plots/plot-journal";
 import { farmJournalApi } from "../farm/farm-journal";
+import { journalApi } from "../journal/journal";
 import { dashboardApi } from "../dashboard/dashboard";
 import { contactsApi } from "../contacts/contacts";
 import { cropRotationsApi } from "../crop-rotations/crop-rotations";
@@ -39,6 +40,7 @@ import { TFunction } from "i18next";
 import { fieldCalendarReportsApi } from "../reports/field-calendar-reports";
 import { treatmentReportsApi } from "../reports/treatment-reports";
 import { outdoorJournalReportsApi } from "../reports/outdoor-journal-reports";
+import { journalReportsApi } from "../reports/journal-reports";
 import { animalsReportsApi } from "../reports/animals-reports";
 import { wikiApi } from "../wiki/wiki";
 import { wikiModerationApi } from "../wiki/wiki-moderation";
@@ -75,6 +77,7 @@ export function sessionApi(db: RlsDb, t: TFunction, locale: string) {
     fieldCalendarReports: fieldCalendarReportsApi(db, t, locale),
     treatmentReports: treatmentReportsApi(db, t, locale),
     outdoorJournalReports: outdoorJournalReportsApi(db, t, locale),
+    journalReports: journalReportsApi(db, t, locale),
     animalsReports: animalsReportsApi(db, t, locale),
     animals: animalsApi(db, t),
     animalJournal: animalJournalApi(db),
@@ -82,6 +85,7 @@ export function sessionApi(db: RlsDb, t: TFunction, locale: string) {
     breeding: breedingApi(db),
     plotJournal: plotJournalApi(db),
     farmJournal: farmJournalApi(db),
+    journal: journalApi(db),
     earTags: earTagsApi(db),
     drugs: drugsApi(db),
     treatments: treatmentsApi(db),

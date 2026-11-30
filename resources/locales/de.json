@@ -560,5 +560,18 @@
     "body_today": "Heute: {{names}}",
     "body_tomorrow": "Morgen: {{names}}",
     "body_in_days": "In {{days}} Tagen: {{names}}"
+  },
+  "journal_report": {
+    "file_name": "Journal {{fromDate}} - {{toDate}}",
+    "title": "Journal {{fromDate}} – {{toDate}}",
+    "entry_count_one": "{{count}} Eintrag",
+    "entry_count_other": "{{count}} Einträge",
+    "no_entries": "Keine Einträge in diesem Zeitraum.",
+    "types": {
+      "farm": "Hof",
+      "plot": "Schlag",
+      "animal": "Tier"
+    },
+    "page": "Seite {{page}} von {{total}}"
   }
 }
