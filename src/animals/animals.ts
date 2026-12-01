@@ -804,9 +804,18 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
           with: { earTag: true },
         });
       });
-      // Animals of other farms only show up as someone's parent
-      const parentIds = new Set(animalsOfType.flatMap((a) => [a.motherId, a.fatherId]));
-      const allAnimals = animalsOfType.filter((a) => !a.external || parentIds.has(a.id));
+      // Animals of other farms only show up as ancestors of a farm animal: walk up from the farm
+      // animals, so an external parent of an external animal without offspring here stays out too
+      const animalById = new Map(animalsOfType.map((a) => [a.id, a]));
+      const shownExternalIds = new Set<string>();
+      const toVisit = animalsOfType.filter((a) => !a.external).flatMap((a) => [a.motherId, a.fatherId]);
+      while (toVisit.length > 0) {
+        const parent = animalById.get(toVisit.pop() ?? "");
+        if (!parent || !parent.external || shownExternalIds.has(parent.id)) continue;
+        shownExternalIds.add(parent.id);
+        toVisit.push(parent.motherId, parent.fatherId);
+      }
+      const allAnimals = animalsOfType.filter((a) => !a.external || shownExternalIds.has(a.id));
 
       const animalIds = new Set(allAnimals.map((a) => a.id));
 

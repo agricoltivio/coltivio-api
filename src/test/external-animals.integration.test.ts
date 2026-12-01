@@ -76,8 +76,9 @@ describe("External animals", () => {
   it("can be a parent and sire, and shows up in the family tree as a parent", async () => {
     const { jwt } = await createUserWithFarm();
     const bull = await createExternalBull(jwt);
-    // an external animal without children stays out of the tree
-    await createAnimal(jwt, { name: "Fremde Kuh", external: true });
+    // an external animal without children stays out of the tree, also with an external father
+    const externalGrandfather = await createAnimal(jwt, { name: "Fremder Grossvater", sex: "male", external: true });
+    await createAnimal(jwt, { name: "Fremde Kuh", external: true, fatherId: externalGrandfather.id });
     const calf = await createAnimal(jwt, { name: "Kalb", fatherId: bull.id });
 
     const getRes = await request("GET", `/v1/animals/byId/${calf.id}`, undefined, jwt);
@@ -151,6 +152,7 @@ describe("External animals", () => {
 
     const herdRes = await request("PATCH", `/v1/animals/byId/${bull.id}`, { herdId: herd.id }, jwt);
     expect(herdRes.status).toBe(400);
+    expect(((await herdRes.json()) as ErrorResponse).code).toBe("invalid_reference");
 
     const createInHerdRes = await request(
       "POST",
@@ -168,6 +170,7 @@ describe("External animals", () => {
       jwt
     );
     expect(createInHerdRes.status).toBe(400);
+    expect(((await createInHerdRes.json()) as ErrorResponse).code).toBe("invalid_reference");
 
     // the flag isn't part of the update input and stays as it is
     const flipRes = await request("PATCH", `/v1/animals/byId/${bull.id}`, { external: false, name: "Stier" }, jwt);

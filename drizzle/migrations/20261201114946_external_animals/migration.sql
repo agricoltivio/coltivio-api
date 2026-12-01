@@ -4,7 +4,7 @@ ALTER TABLE "animals" ADD COLUMN "registration_number" text;--> statement-breakp
 -- Hand-edited: drizzle-kit doesn't model triggers.
 -- External animals (of another farm) can only be referenced as mother, father or sire. The errors use the foreign key
 -- violation code and message prefix, so the API answers them like any invalid reference (400 invalid_reference).
-CREATE FUNCTION "reject_external_animal"() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION "reject_external_animal"() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
   IF EXISTS (SELECT 1 FROM "public"."animals" WHERE "id" = NEW."animal_id" AND "external") THEN
     RAISE EXCEPTION 'insert or update on table "%" references an animal of another farm', TG_TABLE_NAME
@@ -25,7 +25,7 @@ CREATE TRIGGER "parasite_fec_sample_animals_reject_external_animal" BEFORE INSER
 CREATE TRIGGER "animal_journal_entries_reject_external_animal" BEFORE INSERT OR UPDATE OF "animal_id" ON "animal_journal_entries" FOR EACH ROW EXECUTE FUNCTION "reject_external_animal"();--> statement-breakpoint
 -- An external animal has no ear tag (the farm's TVD ear tags) and no herd, and an animal can't change sides later
 -- (it would leave the records above pointing at an external animal)
-CREATE FUNCTION "check_external_animal"() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION "check_external_animal"() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
   IF TG_OP = 'UPDATE' AND NEW."external" <> OLD."external" THEN
     RAISE EXCEPTION 'insert or update on table "animals" changes whether the animal is of another farm'
