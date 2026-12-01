@@ -39,8 +39,6 @@ export type CombinedJournalFilter = {
   types: JournalEntryType[];
   fromDate?: Date;
   toDate?: Date;
-  // only entries of these years (e.g. the year chips of a client)
-  years?: number[];
   // in title and text, case-insensitive
   search?: string;
   plotIds?: string[];
@@ -70,14 +68,6 @@ function commonConditions(table: JournalTable, filter: CombinedJournalFilter): S
   const conditions: SQL[] = [];
   if (filter.fromDate) conditions.push(gte(table.date, filter.fromDate));
   if (filter.toDate) conditions.push(lte(table.date, filter.toDate));
-  if (filter.years?.length) {
-    conditions.push(
-      sql`extract(year from ${table.date})::int in (${sql.join(
-        filter.years.map((year) => sql`${year}`),
-        sql`, `
-      )})`
-    );
-  }
   const search = filter.search?.trim();
   if (search) {
     // % and _ typed by the user are matched literally
@@ -255,17 +245,5 @@ export function journalApi(db: RlsDb) {
     return pathsByEntry;
   }
 
-  /** The years with entries in the given journals, newest first (e.g. for year chips). */
-  async function listYears(types: JournalEntryType[]): Promise<number[]> {
-    if (types.length === 0) return [];
-    const tablesByType = { farm: farmJournalEntries, plot: plotJournalEntries, animal: animalJournalEntries };
-    const union = sql.join(
-      types.map((type) => sql`select distinct extract(year from date)::int as year from ${tablesByType[type]}`),
-      sql` union `
-    );
-    const rows = await db.rls((tx) => tx.execute<{ year: number }>(sql`${union} order by year desc`));
-    return rows.map((row) => row.year);
-  }
-
-  return { listEntries, listImagePaths, listYears };
+  return { listEntries, listImagePaths };
 }

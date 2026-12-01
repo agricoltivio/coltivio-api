@@ -55,8 +55,6 @@ export const listCombinedJournalEntriesEndpoint = farmEndpointFactory.build({
     types: queryArray(journalEntryTypeSchema).optional(),
     fromDate: ez.dateIn().optional(),
     toDate: ez.dateIn().optional(),
-    // only entries of these years
-    years: queryArray(z.coerce.number().int()).optional(),
     search: z.string().optional(),
     plotIds: queryArray(z.string()).optional(),
     animalIds: queryArray(z.string()).optional(),
@@ -69,31 +67,26 @@ export const listCombinedJournalEntriesEndpoint = farmEndpointFactory.build({
     hasMore: z.boolean(),
     // the journals the caller can read, so clients only offer those filters
     readableTypes: z.array(journalEntryTypeSchema),
-    // years with entries in the readable journals (all filters but the journals ignored), newest first
-    availableYears: z.array(z.number()),
   }),
   handler: async ({ input, ctx }) => {
     const readableTypes = await readableJournalTypes(ctx);
     const types = input.types ? readableTypes.filter((type) => input.types?.includes(type)) : readableTypes;
     // one more than asked tells whether another page follows
-    const entriesQuery = ctx.journal.listEntries(
+    const entries = await ctx.journal.listEntries(
       {
         types,
         fromDate: input.fromDate,
         toDate: input.toDate,
-        years: input.years,
         search: input.search,
         plotIds: input.plotIds,
         animalIds: input.animalIds,
       },
       { limit: input.limit + 1, offset: input.offset }
     );
-    const [entries, availableYears] = await Promise.all([entriesQuery, ctx.journal.listYears(types)]);
     return {
       entries: entries.slice(0, input.limit),
       hasMore: entries.length > input.limit,
       readableTypes,
-      availableYears,
     };
   },
 });

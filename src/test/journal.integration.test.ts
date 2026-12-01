@@ -15,12 +15,7 @@ type CombinedEntry = {
   animalName: string | null;
   imageCount: number;
 };
-type CombinedResponse = {
-  entries: CombinedEntry[];
-  hasMore: boolean;
-  readableTypes: string[];
-  availableYears: number[];
-};
+type CombinedResponse = { entries: CombinedEntry[]; hasMore: boolean; readableTypes: string[] };
 
 async function post(jwt: string, path: string, body: Record<string, unknown>) {
   const res = await request("POST", path, body, jwt);
@@ -77,14 +72,6 @@ describe("Combined journal", () => {
 
     const twoTypes = await listCombined(owner.jwt, "?types=farm&types=animal");
     expect(twoTypes.entries.map((entry) => entry.type)).toEqual(["animal", "farm"]);
-
-    // year chips: another year's entry is left out, the years list stays complete
-    await post(owner.jwt, "/v1/farm/journal", { title: "Altes Jahr", date: "2022-03-01" });
-    const ofYears = await listCombined(owner.jwt, "?years=2022");
-    expect(ofYears.entries.map((entry) => entry.title)).toEqual(["Altes Jahr"]);
-    expect(ofYears.availableYears).toEqual([2024, 2022]);
-    const twoYears = await listCombined(owner.jwt, "?years=2022&years=2024");
-    expect(twoYears.entries).toHaveLength(4);
 
     const period = await listCombined(owner.jwt, "?fromDate=2024-06-02&toDate=2024-06-02");
     expect(period.entries.map((entry) => entry.title)).toEqual(["Lahm"]);
