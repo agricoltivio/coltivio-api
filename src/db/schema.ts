@@ -1651,13 +1651,12 @@ export const animals = pgTable.withRLS(
     herdId: uuid(),
     color: text(),
     notes: text(),
-    // An animal of another farm (e.g. an insemination bull or the mother of a bought animal), only there to be
-    // referenced as mother, father or sire. Hidden from lists and counts; set on creation only. The triggers in the
-    // external_animals migration reject it in herds, treatments, weights and the other animal records.
+    // An animal of another farm (e.g. an insemination bull or the mother of a bought animal), mainly referenced as
+    // mother, father or sire. Left out of the animal list by default and of the counts; can be turned on and off
+    // (e.g. once the animal is bought).
     external: boolean().notNull().default(false),
-    // Only meant for external animals (farm animals use the farm's ear tags)
+    // Where an external animal comes from
     originFarm: text(),
-    registrationNumber: text(),
   },
   (table) => [
     // Target of composite FKs that keep references within the same farm

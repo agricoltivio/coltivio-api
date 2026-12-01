@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "760eb848-6b5b-4efd-957e-3faaa2b3e80f",
+  "id": "2a4ecca9-75e2-4ce6-ada3-d7def8b64880",
   "prevIds": [
     "b6e14f93-f699-4592-add8-3cace9f87db5"
   ],
@@ -1848,19 +1848,6 @@
       "generated": null,
       "identity": null,
       "name": "origin_farm",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "animals"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "registration_number",
       "entityType": "columns",
       "schema": "public",
       "table": "animals"

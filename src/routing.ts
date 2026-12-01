@@ -23,7 +23,6 @@ import {
   importAnimalsFromExcelEndpoint,
   previewAnimalImportEndpoint,
   commitAnimalImportEndpoint,
-  getExternalAnimalsEndpoint,
   getFamilyTreeEndpoint,
   updateAnimalEndpoint,
   updateHerdEndpoint,
@@ -899,7 +898,6 @@ export const routing: Routing = {
         delete: deleteAnimalsEndpoint,
       },
       batch: batchUpdateAnimalsEndpoint,
-      external: getExternalAnimalsEndpoint,
       familyTree: getFamilyTreeEndpoint,
       import: {
         "": importAnimalsFromExcelEndpoint,

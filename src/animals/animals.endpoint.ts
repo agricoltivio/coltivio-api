@@ -38,10 +38,9 @@ export const animalSchema = z.object({
   herdId: z.string().nullable(),
   color: z.string().nullable(),
   notes: z.string().nullable(),
-  // An animal of another farm, only to be referenced as mother, father or sire
+  // An animal of another farm, left out of the animal list by default
   external: z.boolean(),
   originFarm: z.string().nullable(),
-  registrationNumber: z.string().nullable(),
 });
 
 export const latestAnimalWeightSchema = z.object({
@@ -185,10 +184,9 @@ const createAnimalSchema = z.object({
   // An animal of another farm: no ear tag, no herd, can't be changed later. Defaults to false.
   external: z.boolean().optional(),
   originFarm: z.string().optional().nullable(),
-  registrationNumber: z.string().optional().nullable(),
 });
 
-const updateAnimalSchema = createAnimalSchema.omit({ external: true }).partial();
+const updateAnimalSchema = createAnimalSchema.partial();
 
 export const getAnimalByIdEndpoint = animalsRead.build({
   method: "get",
@@ -212,6 +210,11 @@ export const getFarmAnimalsEndpoint = animalsRead.build({
       .optional()
       .transform((value) => value === "true")
       .default(true),
+    // animals of other farms are left out unless "true"
+    includeExternal: z
+      .string()
+      .optional()
+      .transform((value) => value === "true"),
   }),
   output: z.object({
     result: z.array(
@@ -223,26 +226,11 @@ export const getFarmAnimalsEndpoint = animalsRead.build({
     count: z.number(),
   }),
   handler: async ({ input, ctx: { animals, farmId } }) => {
-    const result = await animals.getAnimalsForFarm(farmId, input.onlyLiving, input.animalTypes);
+    const result = await animals.getAnimalsForFarm(farmId, input.onlyLiving, input.animalTypes, input.includeExternal);
     return {
       result,
       count: result.length,
     };
-  },
-});
-
-export const getExternalAnimalsEndpoint = animalsRead.build({
-  method: "get",
-  input: z.object({
-    animalTypes: z.preprocess((val) => (typeof val === "string" ? [val] : val), z.array(animalTypeSchema)).optional(),
-  }),
-  output: z.object({
-    result: z.array(animalSchema),
-    count: z.number(),
-  }),
-  handler: async ({ input, ctx: { animals, farmId } }) => {
-    const result = await animals.getExternalAnimals(farmId, input.animalTypes);
-    return { result, count: result.length };
   },
 });
 
@@ -381,7 +369,6 @@ const familyTreeNodeSchema = z.object({
   dateOfDeath: ez.dateOut().nullable(),
   sex: animalSexSchema,
   external: z.boolean(),
-  registrationNumber: z.string().nullable(),
 });
 
 const familyTreeEdgeSchema = z.object({

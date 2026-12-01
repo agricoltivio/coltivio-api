@@ -57,7 +57,6 @@ function makeAnimal(overrides: {
     notes: null,
     external: false,
     originFarm: null,
-    registrationNumber: null,
     customOutdoorJournalCategories: [],
   };
 }

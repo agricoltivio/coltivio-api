@@ -1,12 +1,17 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 
 import { cleanDb, getAdminDb, request } from "./helpers";
-import { createUserWithFarm, createAnimal, createHerd } from "./test-utils";
+import { createUserWithFarm, createAnimal } from "./test-utils";
 
-type AnimalResponse = { id: string; external: boolean; originFarm: string | null; registrationNumber: string | null };
-type ErrorResponse = { error: string; code?: string };
+type AnimalResponse = {
+  id: string;
+  external: boolean;
+  originFarm: string | null;
+  earTagId: string | null;
+};
+type ListResponse = { result: AnimalResponse[]; count: number };
 
-async function createExternalBull(jwt: string): Promise<AnimalResponse> {
+async function createExternalBull(jwt: string, data: Record<string, unknown> = {}): Promise<AnimalResponse> {
   const res = await request(
     "POST",
     "/v1/animals",
@@ -15,11 +20,11 @@ async function createExternalBull(jwt: string): Promise<AnimalResponse> {
       type: "cow",
       sex: "male",
       dateOfBirth: "2019-05-01",
-      registered: true,
+      registered: false,
       usage: "other",
       external: true,
       originFarm: "Hof Muster",
-      registrationNumber: "CH 120.1234.5678.9",
+      ...data,
     },
     jwt
   );
@@ -27,29 +32,26 @@ async function createExternalBull(jwt: string): Promise<AnimalResponse> {
   return ((await res.json()) as { data: AnimalResponse }).data;
 }
 
+async function listAnimals(jwt: string, query = ""): Promise<ListResponse> {
+  const res = await request("GET", `/v1/animals${query}`, undefined, jwt);
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { data: ListResponse }).data;
+}
+
 describe("External animals", () => {
   beforeEach(cleanDb);
 
-  it("creates an external animal and lists it only in the external list", async () => {
+  it("creates an external animal, left out of the list unless asked for", async () => {
     const { jwt } = await createUserWithFarm();
-    await createAnimal(jwt, { name: "Bella" });
+    const cow = await createAnimal(jwt, { name: "Bella" });
     const bull = await createExternalBull(jwt);
     expect(bull.external).toBe(true);
     expect(bull.originFarm).toBe("Hof Muster");
-    expect(bull.registrationNumber).toBe("CH 120.1234.5678.9");
 
-    const listRes = await request("GET", "/v1/animals", undefined, jwt);
-    const list = ((await listRes.json()) as { data: { result: AnimalResponse[]; count: number } }).data;
-    expect(list.count).toBe(1);
-    expect(list.result.every((animal) => !animal.external)).toBe(true);
-
-    const externalRes = await request("GET", "/v1/animals/external?animalTypes=cow", undefined, jwt);
-    expect(externalRes.status).toBe(200);
-    const external = ((await externalRes.json()) as { data: { result: AnimalResponse[]; count: number } }).data;
-    expect(external.result.map((animal) => animal.id)).toEqual([bull.id]);
-
-    const goatsRes = await request("GET", "/v1/animals/external?animalTypes=goat", undefined, jwt);
-    expect(((await goatsRes.json()) as { data: { count: number } }).data.count).toBe(0);
+    expect((await listAnimals(jwt)).result.map((animal) => animal.id)).toEqual([cow.id]);
+    const withExternal = await listAnimals(jwt, "?includeExternal=true");
+    expect(withExternal.result.map((animal) => animal.id).sort()).toEqual([cow.id, bull.id].sort());
+    expect((await listAnimals(jwt, "?includeExternal=false")).count).toBe(1);
   });
 
   it("is not counted in the dashboard and farm stats", async () => {
@@ -73,12 +75,12 @@ describe("External animals", () => {
     expect(stats.animals.byType.reduce((sum, entry) => sum + entry.count, 0)).toBe(1);
   });
 
-  it("can be a parent and sire, and shows up in the family tree as a parent", async () => {
+  it("can be a parent and sire, and shows up in the family tree as an ancestor", async () => {
     const { jwt } = await createUserWithFarm();
     const bull = await createExternalBull(jwt);
-    // an external animal without children stays out of the tree, also with an external father
-    const externalGrandfather = await createAnimal(jwt, { name: "Fremder Grossvater", sex: "male", external: true });
-    await createAnimal(jwt, { name: "Fremde Kuh", external: true, fatherId: externalGrandfather.id });
+    // an external animal without offspring here stays out of the tree, also with an external father
+    const externalGrandfather = await createExternalBull(jwt, { name: "Fremder Grossvater" });
+    await createExternalBull(jwt, { name: "Fremde Kuh", sex: "female", fatherId: externalGrandfather.id });
     const calf = await createAnimal(jwt, { name: "Kalb", fatherId: bull.id });
 
     const getRes = await request("GET", `/v1/animals/byId/${calf.id}`, undefined, jwt);
@@ -90,15 +92,13 @@ describe("External animals", () => {
     const tree = (
       (await treeRes.json()) as {
         data: {
-          nodes: { id: string; name: string; external: boolean; registrationNumber: string | null }[];
+          nodes: { id: string; name: string; external: boolean }[];
           edges: { parentId: string; childId: string; relation: string }[];
         };
       }
     ).data;
     expect(tree.nodes.map((node) => node.name).sort()).toEqual(["Kalb", "Zuchtstier"]);
-    const bullNode = tree.nodes.find((node) => node.id === bull.id);
-    expect(bullNode?.external).toBe(true);
-    expect(bullNode?.registrationNumber).toBe("CH 120.1234.5678.9");
+    expect(tree.nodes.find((node) => node.id === bull.id)?.external).toBe(true);
     expect(tree.edges).toEqual([{ parentId: bull.id, childId: calf.id, relation: "father" }]);
 
     // an external bull can be the sire of a mating
@@ -111,72 +111,22 @@ describe("External animals", () => {
     expect(heatRes.status).toBe(200);
   });
 
-  it("is rejected in treatments, herds, weights, heats and the journal", async () => {
+  it("can have an ear tag and be turned into a farm animal and back", async () => {
     const { jwt } = await createUserWithFarm();
-    const cow = await createAnimal(jwt, { name: "Bella" });
-    const bull = await createExternalBull(jwt);
+    const earTagRes = await request("POST", "/v1/earTags/range", { fromNumber: "CH070", toNumber: "CH070" }, jwt);
+    const [earTag] = ((await earTagRes.json()) as { data: { result: { id: string }[] } }).data.result;
+    const bull = await createExternalBull(jwt, { earTagId: earTag.id });
+    expect(bull.earTagId).toBe(earTag.id);
 
-    const rejectedRequests = [
-      request(
-        "POST",
-        "/v1/treatments",
-        {
-          name: "Entwurmung",
-          startDate: "2025-01-01",
-          endDate: "2025-01-03",
-          criticalAntibiotic: false,
-          antibiogramAvailable: false,
-          animalIds: [cow.id, bull.id],
-        },
-        jwt
-      ),
-      request("POST", "/v1/animals/herds", { name: "Herde", animalIds: [bull.id] }, jwt),
-      request("POST", `/v1/animals/byId/${bull.id}/weights`, { date: "2025-01-01", weightKg: 800 }, jwt),
-      request("POST", `/v1/animals/byId/${bull.id}/heats`, { date: "2025-10-01" }, jwt),
-      request("POST", `/v1/animals/byId/${bull.id}/journal`, { title: "Besuch", date: "2025-01-01", content: "" }, jwt),
-    ];
-    for (const response of await Promise.all(rejectedRequests)) {
-      expect(response.status).toBe(400);
-      expect(((await response.json()) as ErrorResponse).code).toBe("invalid_reference");
-    }
+    // e.g. the animal was bought
+    const boughtRes = await request("PATCH", `/v1/animals/byId/${bull.id}`, { external: false }, jwt);
+    expect(boughtRes.status).toBe(200);
+    expect(((await boughtRes.json()) as { data: AnimalResponse }).data.external).toBe(false);
+    expect((await listAnimals(jwt)).result.map((animal) => animal.id)).toEqual([bull.id]);
 
-    const db = getAdminDb();
-    expect(await db.query.animalTreatments.findMany({})).toHaveLength(0);
-    expect(await db.query.herdMemberships.findMany({})).toHaveLength(0);
-  });
-
-  it("can't get a herd or ear tag, and can't become a farm animal", async () => {
-    const { jwt } = await createUserWithFarm();
-    const herd = await createHerd(jwt, { name: "Herde", animalIds: [] });
-    const bull = await createExternalBull(jwt);
-
-    const herdRes = await request("PATCH", `/v1/animals/byId/${bull.id}`, { herdId: herd.id }, jwt);
-    expect(herdRes.status).toBe(400);
-    expect(((await herdRes.json()) as ErrorResponse).code).toBe("invalid_reference");
-
-    const createInHerdRes = await request(
-      "POST",
-      "/v1/animals",
-      {
-        name: "Fremd",
-        type: "cow",
-        sex: "female",
-        dateOfBirth: "2020-01-01",
-        registered: false,
-        usage: "other",
-        external: true,
-        herdId: herd.id,
-      },
-      jwt
-    );
-    expect(createInHerdRes.status).toBe(400);
-    expect(((await createInHerdRes.json()) as ErrorResponse).code).toBe("invalid_reference");
-
-    // the flag isn't part of the update input and stays as it is
-    const flipRes = await request("PATCH", `/v1/animals/byId/${bull.id}`, { external: false, name: "Stier" }, jwt);
-    expect(flipRes.status).toBe(200);
-    const flipped = ((await flipRes.json()) as { data: AnimalResponse }).data;
-    expect(flipped.external).toBe(true);
+    const backRes = await request("PATCH", `/v1/animals/byId/${bull.id}`, { external: true }, jwt);
+    expect(((await backRes.json()) as { data: AnimalResponse }).data.external).toBe(true);
+    expect((await listAnimals(jwt)).count).toBe(0);
   });
 
   it("clears the parent reference when deleted", async () => {

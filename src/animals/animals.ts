@@ -624,7 +624,6 @@ export type FamilyTreeNode = {
   dateOfDeath: Date | null;
   sex: "male" | "female";
   external: boolean;
-  registrationNumber: string | null;
 };
 
 export type FamilyTreeEdge = {
@@ -754,13 +753,15 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
     async getAnimalsForFarm(
       farmId: string,
       onlyLiving: boolean,
-      animalTypes?: AnimalType[]
+      animalTypes?: AnimalType[],
+      // animals of other farms are left out unless asked for
+      includeExternal: boolean = false
     ): Promise<Array<Animal & { milkAndMeatUsable: boolean; latestWeight: LatestAnimalWeight | null }>> {
       return rlsDb.rls(async (tx) => {
         const farmAnimals = await tx.query.animals.findMany({
           where: {
             farmId,
-            external: false,
+            external: includeExternal ? undefined : false,
             type: { in: animalTypes },
             dateOfDeath: onlyLiving ? { isNull: true } : undefined,
           },
@@ -783,17 +784,6 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
           },
         });
         return farmAnimals.map(({ weights, ...animal }) => ({ ...animal, latestWeight: weights[0] ?? null }));
-      });
-    },
-
-    // Animals of other farms, to pick as mother, father or sire and to manage them
-    async getExternalAnimals(farmId: string, animalTypes?: AnimalType[]): Promise<Animal[]> {
-      return rlsDb.rls(async (tx) => {
-        return tx.query.animals.findMany({
-          where: { farmId, external: true, type: { in: animalTypes } },
-          with: { earTag: true },
-          orderBy: { name: "asc" },
-        });
       });
     },
 
@@ -827,7 +817,6 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
         dateOfDeath: a.dateOfDeath ?? null,
         sex: a.sex,
         external: a.external,
-        registrationNumber: a.registrationNumber,
       }));
 
       const edges: FamilyTreeEdge[] = [];
