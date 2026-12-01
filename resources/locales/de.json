@@ -562,8 +562,8 @@
     "body_in_days": "In {{days}} Tagen: {{names}}"
   },
   "journal_report": {
-    "file_name": "Journal {{fromDate}} - {{toDate}}",
-    "title": "Journal {{fromDate}} – {{toDate}}",
+    "file_name": "Tagebuch {{fromDate}} - {{toDate}}",
+    "title": "Tagebuch {{fromDate}} – {{toDate}}",
     "entry_count_one": "{{count}} Eintrag",
     "entry_count_other": "{{count}} Einträge",
     "no_entries": "Keine Einträge in diesem Zeitraum.",

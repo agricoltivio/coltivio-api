@@ -562,8 +562,8 @@
     "body_in_days": "Dans {{days}} jours : {{names}}"
   },
   "journal_report": {
-    "file_name": "Journal {{fromDate}} - {{toDate}}",
-    "title": "Journal {{fromDate}} – {{toDate}}",
+    "file_name": "Carnet {{fromDate}} - {{toDate}}",
+    "title": "Carnet {{fromDate}} – {{toDate}}",
     "entry_count_one": "{{count}} entrée",
     "entry_count_other": "{{count}} entrées",
     "no_entries": "Aucune entrée pendant cette période.",
