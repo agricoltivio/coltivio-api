@@ -4,8 +4,8 @@ import axios from "axios";
 // https://opendatadocs.meteoswiss.ch/a-data-groundbased/a2-automatic-precipitation-stations
 const DATA_BASE_URL = "https://data.geo.admin.ch";
 // Both networks measure daily precipitation: the automatic precipitation stations and the weather stations
-const COLLECTIONS = ["ogd-smn-precip", "ogd-smn"] as const;
-type MeteoSwissCollection = (typeof COLLECTIONS)[number];
+type MeteoSwissCollection = "ogd-smn-precip" | "ogd-smn";
+const COLLECTIONS: MeteoSwissCollection[] = ["ogd-smn-precip", "ogd-smn"];
 
 const STATION_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 const INCOMPLETE_LIST_TTL_MS = 10 * 60 * 1000;
