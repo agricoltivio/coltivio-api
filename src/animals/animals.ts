@@ -623,6 +623,8 @@ export type FamilyTreeNode = {
   dateOfBirth: Date;
   dateOfDeath: Date | null;
   sex: "male" | "female";
+  external: boolean;
+  registrationNumber: string | null;
 };
 
 export type FamilyTreeEdge = {
@@ -758,6 +760,7 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
         const farmAnimals = await tx.query.animals.findMany({
           where: {
             farmId,
+            external: false,
             type: { in: animalTypes },
             dateOfDeath: onlyLiving ? { isNull: true } : undefined,
           },
@@ -783,13 +786,27 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
       });
     },
 
+    // Animals of other farms, to pick as mother, father or sire and to manage them
+    async getExternalAnimals(farmId: string, animalTypes?: AnimalType[]): Promise<Animal[]> {
+      return rlsDb.rls(async (tx) => {
+        return tx.query.animals.findMany({
+          where: { farmId, external: true, type: { in: animalTypes } },
+          with: { earTag: true },
+          orderBy: { name: "asc" },
+        });
+      });
+    },
+
     async getFamilyTree(farmId: string, type: AnimalType): Promise<FamilyTreeResult> {
-      const allAnimals = await rlsDb.rls(async (tx) => {
+      const animalsOfType = await rlsDb.rls(async (tx) => {
         return tx.query.animals.findMany({
           where: { farmId, type },
           with: { earTag: true },
         });
       });
+      // Animals of other farms only show up as someone's parent
+      const parentIds = new Set(animalsOfType.flatMap((a) => [a.motherId, a.fatherId]));
+      const allAnimals = animalsOfType.filter((a) => !a.external || parentIds.has(a.id));
 
       const animalIds = new Set(allAnimals.map((a) => a.id));
 
@@ -800,6 +817,8 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
         dateOfBirth: a.dateOfBirth,
         dateOfDeath: a.dateOfDeath ?? null,
         sex: a.sex,
+        external: a.external,
+        registrationNumber: a.registrationNumber,
       }));
 
       const edges: FamilyTreeEdge[] = [];

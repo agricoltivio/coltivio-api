@@ -150,14 +150,14 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
           tx
             .select({ type: tables.animals.type, count: count() })
             .from(tables.animals)
-            .where(eq(tables.animals.farmId, farmId))
+            .where(and(eq(tables.animals.farmId, farmId), eq(tables.animals.external, false)))
             .groupBy(tables.animals.type),
 
           // Animals grouped by sex
           tx
             .select({ sex: tables.animals.sex, count: count() })
             .from(tables.animals)
-            .where(eq(tables.animals.farmId, farmId))
+            .where(and(eq(tables.animals.farmId, farmId), eq(tables.animals.external, false)))
             .groupBy(tables.animals.sex),
 
           // Animals born this year
@@ -167,6 +167,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             .where(
               and(
                 eq(tables.animals.farmId, farmId),
+                eq(tables.animals.external, false),
                 gte(tables.animals.dateOfBirth, yearStart),
                 lte(tables.animals.dateOfBirth, yearEnd)
               )
@@ -179,6 +180,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             .where(
               and(
                 eq(tables.animals.farmId, farmId),
+                eq(tables.animals.external, false),
                 isNotNull(tables.animals.dateOfDeath),
                 gte(tables.animals.dateOfDeath, yearStart),
                 lte(tables.animals.dateOfDeath, yearEnd)

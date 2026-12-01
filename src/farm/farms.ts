@@ -53,7 +53,14 @@ export function farmsApi(rlsDb: RlsDb, t: TFunction) {
           tx
             .select({ type: tables.animals.type, count: count() })
             .from(tables.animals)
-            .where(and(eq(tables.animals.farmId, farmId), isNull(tables.animals.dateOfDeath)))
+            // animals of other farms are not part of the herd
+            .where(
+              and(
+                eq(tables.animals.farmId, farmId),
+                eq(tables.animals.external, false),
+                isNull(tables.animals.dateOfDeath)
+              )
+            )
             .groupBy(tables.animals.type),
 
           tx.query.cropRotations.findMany({

@@ -55,6 +55,9 @@ function makeAnimal(overrides: {
     herdId: null,
     color: null,
     notes: null,
+    external: false,
+    originFarm: null,
+    registrationNumber: null,
     customOutdoorJournalCategories: [],
   };
 }
