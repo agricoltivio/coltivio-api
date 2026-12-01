@@ -56,17 +56,14 @@ export async function importPrecipitationValues(
     });
 }
 
-/** The values of a station from `fromDate` on: this year's from "recent", earlier ones from "historical". */
-export async function loadStationValues(
-  station: MeteoSwissStation,
-  fromDate: Date,
-  // the daily import only needs "recent": the historical file goes back to the first measurements
-  options: { recentOnly?: boolean } = {}
-): Promise<DailyPrecipitation[]> {
+/**
+ * The values of a station from `fromDate` on: this year's from "recent", earlier ones from "historical". The
+ * historical file (from the first measurements on) is only downloaded when `fromDate` lies before this year.
+ */
+export async function loadStationValues(station: MeteoSwissStation, fromDate: Date): Promise<DailyPrecipitation[]> {
   const recent = await fetchDailyPrecipitation(station, "recent");
   const firstRecentDate = recent[0]?.date ?? new Date();
-  const historical =
-    !options.recentOnly && fromDate < firstRecentDate ? await fetchDailyPrecipitation(station, "historical") : [];
+  const historical = fromDate < firstRecentDate ? await fetchDailyPrecipitation(station, "historical") : [];
   return [...historical.filter((value) => value.date < firstRecentDate), ...recent].filter(
     (value) => value.date >= fromDate
   );
@@ -128,15 +125,32 @@ export function precipitationApi(db: RlsDb) {
   }
 
   /**
-   * Deletes a value entered by hand; with the import on, the station's value of that day comes back with the next
-   * import. Imported values aren't deleted (the import would bring them back): entering a value replaces them.
+   * Deletes the value of a day. A value entered by hand can always be deleted (with the import on, the station's
+   * value of that day comes back with the next import). An imported value only when it isn't from the farm's
+   * current import station (import turned off or another station): the import would bring it back. Entering a
+   * value by hand replaces it instead.
    */
-  async function deleteValue(date: Date): Promise<void> {
-    await db.rls((tx) =>
-      tx
-        .delete(precipitationMeasurements)
-        .where(and(eq(precipitationMeasurements.date, date), eq(precipitationMeasurements.source, "manual")))
-    );
+  async function deleteValue(farmId: string, date: Date): Promise<void> {
+    await db.rls(async (tx) => {
+      const [measurement] = await tx
+        .select({ source: precipitationMeasurements.source, stationAbbr: precipitationMeasurements.stationAbbr })
+        .from(precipitationMeasurements)
+        .where(eq(precipitationMeasurements.date, date));
+      if (!measurement) return;
+      if (measurement.source === "meteoswiss") {
+        const [farm] = await tx
+          .select({ stationAbbr: farms.precipitationStationAbbr })
+          .from(farms)
+          .where(eq(farms.id, farmId));
+        if (farm?.stationAbbr && farm.stationAbbr === measurement.stationAbbr) {
+          throw new CodedError(
+            "imported_value",
+            "The value is imported from the farm's weather station, the next import would bring it back"
+          );
+        }
+      }
+      await tx.delete(precipitationMeasurements).where(eq(precipitationMeasurements.date, date));
+    });
   }
 
   /** The MeteoSwiss stations values of the period were imported from. */

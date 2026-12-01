@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { cleanDb, getAdminDb, request } from "./helpers";
 import { createFarmMember, createUserWithFarm } from "./test-utils";
+import { eq } from "drizzle-orm";
+import { farms } from "../db/schema";
 import { importPrecipitationValues } from "../weather/precipitation";
 
 type Measurement = { date: string; amountMm: number; note: string | null; source: string; stationAbbr: string | null };
@@ -89,9 +91,11 @@ describe("Precipitation", () => {
       }),
     ]);
 
-    // an imported value isn't deleted: the next import would bring it back
+    // a value of the farm's current station isn't deleted: the next import would bring it back
+    await db.admin.update(farms).set({ precipitationStationAbbr: "ABE" }).where(eq(farms.id, owner.farmId));
     const deleteImported = await request("DELETE", "/v1/precipitation/byDate/2024-06-02", undefined, owner.jwt);
-    expect(deleteImported.status).toBe(200);
+    expect(deleteImported.status).toBe(409);
+    expect(((await deleteImported.json()) as { code?: string }).code).toBe("imported_value");
     expect((await list(owner.jwt)).measurements).toHaveLength(2);
 
     // entering an imported day by hand turns it into a manual value
@@ -99,6 +103,29 @@ describe("Precipitation", () => {
     expect((await list(owner.jwt)).measurements[1]).toEqual(
       expect.objectContaining({ amountMm: 6, source: "manual", stationAbbr: null })
     );
+  });
+
+  it("deletes imported values that aren't from the current station", async () => {
+    const owner = await createUserWithFarm({}, "owner@test.com", { withActiveMembership: true });
+    const db = { admin: getAdminDb() };
+    await importPrecipitationValues(db, owner.farmId, "ABE", [{ date: new Date("2024-06-02T00:00:00Z"), amountMm: 4 }]);
+
+    // import turned off (no station): the old station's values can be removed
+    const deleteAfterImportOff = await request("DELETE", "/v1/precipitation/byDate/2024-06-02", undefined, owner.jwt);
+    expect(deleteAfterImportOff.status).toBe(200);
+    expect((await list(owner.jwt)).measurements).toEqual([]);
+
+    // another station now: the values of the previous one can be removed too
+    await importPrecipitationValues(db, owner.farmId, "ABE", [{ date: new Date("2024-06-03T00:00:00Z"), amountMm: 2 }]);
+    await db.admin.update(farms).set({ precipitationStationAbbr: "BER" }).where(eq(farms.id, owner.farmId));
+    const deleteAfterStationChange = await request(
+      "DELETE",
+      "/v1/precipitation/byDate/2024-06-03",
+      undefined,
+      owner.jwt
+    );
+    expect(deleteAfterStationChange.status).toBe(200);
+    expect((await list(owner.jwt)).measurements).toEqual([]);
   });
 
   it("needs field calendar access: read to see, write to enter", async () => {

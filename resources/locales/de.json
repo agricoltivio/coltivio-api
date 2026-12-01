@@ -566,6 +566,7 @@
     "title": "Tagebuch {{fromDate}} – {{toDate}}",
     "entry_count_one": "{{count}} Eintrag",
     "entry_count_other": "{{count}} Einträge",
+    "images_limited": "Nur die ersten {{max}} Fotos sind enthalten, {{omitted}} weitere fehlen. Für alle Fotos einen kürzeren Zeitraum wählen.",
     "no_entries": "Keine Einträge in diesem Zeitraum.",
     "types": {
       "farm": "Hof",

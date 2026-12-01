@@ -219,7 +219,7 @@ describe("Journal PDF report", () => {
     expect(countPdfImages(withoutImages.pdf)).toBe(0);
   });
 
-  it("rejects a period ending before it starts or longer than 5 years", async () => {
+  it("rejects a period ending before it starts or longer than 2 years", async () => {
     const owner = await createUserWithFarm({}, "owner@test.com", { withActiveMembership: true });
     const reversed = await request(
       "POST",
@@ -231,10 +231,18 @@ describe("Journal PDF report", () => {
     const tooLong = await request(
       "POST",
       "/v1/reports/journal/download",
-      { fromDate: "2015-01-01", toDate: "2024-12-31" },
+      { fromDate: "2022-01-01", toDate: "2024-01-01" },
       owner.jwt
     );
     expect(tooLong.status).toBe(400);
+    // this and last year, as the clients preselect it
+    const twoYears = await request(
+      "POST",
+      "/v1/reports/journal/download",
+      { fromDate: "2023-01-01", toDate: "2024-12-31", includeImages: false },
+      owner.jwt
+    );
+    expect(twoYears.status).toBe(200);
   });
 
   it("names the file without escaped characters or slashes", async () => {

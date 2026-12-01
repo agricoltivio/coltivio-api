@@ -1,5 +1,11 @@
 import { describe, it, expect } from "@jest/globals";
-import { distanceKm, nearestStations, parseDailyPrecipitationCsv, parseStationsCsv } from "./meteoswiss";
+import {
+  distanceKm,
+  nearestStations,
+  parseDailyPrecipitationCsv,
+  parseStationsCsv,
+  precipitationImportFromDate,
+} from "./meteoswiss";
 
 const STATIONS_CSV = [
   "station_abbr;station_name;station_canton;station_wigos_id;station_type_de;station_height_masl;station_coordinates_wgs84_lat;station_coordinates_wgs84_lon",
@@ -60,5 +66,17 @@ describe("nearestStations", () => {
     expect(nearest[0].distanceKm).toBeCloseTo(distanceKm(46.9488, 7.4393, 46.990744, 7.464061), 5);
     expect(nearest[0].distanceKm).toBeGreaterThan(4);
     expect(nearest[0].distanceKm).toBeLessThan(6);
+  });
+});
+
+describe("precipitationImportFromDate", () => {
+  it("imports the last 7 days during the year", () => {
+    expect(precipitationImportFromDate(new Date("2026-06-15T12:00:00Z"))).toEqual(new Date("2026-06-08T00:00:00Z"));
+  });
+
+  it("imports the whole previous year in January and February, for its last days and corrections", () => {
+    expect(precipitationImportFromDate(new Date("2026-01-01T13:00:00Z"))).toEqual(new Date("2025-01-01T00:00:00Z"));
+    expect(precipitationImportFromDate(new Date("2026-02-28T13:00:00Z"))).toEqual(new Date("2025-01-01T00:00:00Z"));
+    expect(precipitationImportFromDate(new Date("2026-03-01T13:00:00Z"))).toEqual(new Date("2026-02-22T00:00:00Z"));
   });
 });

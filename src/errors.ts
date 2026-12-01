@@ -49,6 +49,9 @@ export const apiErrorCodeSchema = z.enum([
   "farm_location_missing",
   // no MeteoSwiss station with daily precipitation has this abbreviation
   "unknown_weather_station",
+  // the precipitation value is imported from the farm's current weather station and can't be deleted (the next
+  // import would bring it back); entering a value by hand replaces it
+  "imported_value",
 ]);
 export type ApiErrorCode = z.infer<typeof apiErrorCodeSchema>;
 

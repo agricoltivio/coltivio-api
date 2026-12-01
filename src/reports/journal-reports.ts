@@ -22,6 +22,8 @@ const CHART_HEIGHT = 150;
 // Longest side of an image in the PDF (px): sharp enough for A4, keeps the file small
 const IMAGE_MAX_PIXELS = 1400;
 const IMAGE_DOWNLOAD_CONCURRENCY = 6;
+// All images are held in memory while the PDF is drawn: at most this many per report, the oldest entries' first
+export const MAX_REPORT_IMAGES = 150;
 
 const STORAGE_BY_TYPE: Record<JournalEntryType, typeof farmJournalStorage> = {
   farm: farmJournalStorage,
@@ -321,14 +323,17 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
 
       // All images up front, downloaded a few at a time (the PDF is drawn synchronously)
       const imagesByEntry = new Map<string, ReportImage[]>();
+      let omittedImageCount = 0;
       if (includeImages) {
         const pathsByEntry = await journal.listImagePaths(entries);
-        const loaders = entries.flatMap((entry) =>
+        const allLoaders = entries.flatMap((entry) =>
           (pathsByEntry.get(entry.id) ?? []).map((path) => async () => ({
             entryId: entry.id,
             image: await loadReportImage(entry.type, path),
           }))
         );
+        omittedImageCount = Math.max(0, allLoaders.length - MAX_REPORT_IMAGES);
+        const loaders = allLoaders.slice(0, MAX_REPORT_IMAGES);
         for (const { entryId, image } of await loadAll(loaders, IMAGE_DOWNLOAD_CONCURRENCY)) {
           if (image) imagesByEntry.set(entryId, [...(imagesByEntry.get(entryId) ?? []), image]);
         }
@@ -355,6 +360,9 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
           .font("Helvetica")
           .fontSize(10)
           .text(t("journal_report.entry_count", { count: entries.length }));
+        if (omittedImageCount > 0) {
+          doc.text(t("journal_report.images_limited", { max: MAX_REPORT_IMAGES, omitted: omittedImageCount }));
+        }
         doc.moveDown(1);
 
         if (entries.length === 0) {

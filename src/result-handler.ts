@@ -89,6 +89,7 @@ const statusByErrorCode: Record<ApiErrorCode, number> = {
   invalid_reference: 400,
   farm_location_missing: 409,
   unknown_weather_station: 400,
+  imported_value: 409,
 };
 
 const getPublicErrorMessage = (error: HttpError): string =>

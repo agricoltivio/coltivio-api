@@ -162,3 +162,18 @@ export async function fetchDailyPrecipitation(
   const url = `${DATA_BASE_URL}/ch.meteoschweiz.${station.collection}/${abbr}/${station.collection}_${abbr}_d_${period}.csv`;
   return parseDailyPrecipitationCsv(await fetchText(url, "latin1"));
 }
+
+// MeteoSwiss corrects values for a few days afterwards, so the last days are imported again each time
+const REIMPORT_DAYS = 7;
+// "recent" only holds this year, and the previous year moves to "historical" once a year, some time after
+// New Year. Until the end of this month (0-based: February) the whole previous year is imported again daily,
+// so its last days (Dec 31 is published on Jan 1) and late corrections arrive once that file is refreshed.
+const PREVIOUS_YEAR_REIMPORT_UNTIL_MONTH = 1;
+
+/** From when the daily import loads values: the last days, early in the year the whole previous year too. */
+export function precipitationImportFromDate(now: Date): Date {
+  if (now.getUTCMonth() <= PREVIOUS_YEAR_REIMPORT_UNTIL_MONTH) {
+    return new Date(Date.UTC(now.getUTCFullYear() - 1, 0, 1));
+  }
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - REIMPORT_DAYS));
+}

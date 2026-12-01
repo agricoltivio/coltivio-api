@@ -566,6 +566,7 @@
     "title": "Carnet {{fromDate}} – {{toDate}}",
     "entry_count_one": "{{count}} entrée",
     "entry_count_other": "{{count}} entrées",
+    "images_limited": "Seules les {{max}} premières photos sont incluses, {{omitted}} autres manquent. Choisis une période plus courte pour toutes les photos.",
     "no_entries": "Aucune entrée pendant cette période.",
     "types": {
       "farm": "Ferme",

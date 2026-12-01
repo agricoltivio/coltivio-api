@@ -566,6 +566,7 @@
     "title": "Diario {{fromDate}} – {{toDate}}",
     "entry_count_one": "{{count}} voce",
     "entry_count_other": "{{count}} voci",
+    "images_limited": "Sono incluse solo le prime {{max}} foto, altre {{omitted}} sono escluse. Per tutte le foto scegli un periodo più breve.",
     "no_entries": "Nessuna voce in questo periodo.",
     "types": {
       "farm": "Azienda",

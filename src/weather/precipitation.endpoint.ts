@@ -80,8 +80,8 @@ export const deletePrecipitationEndpoint = fieldCalendarWrite.build({
   method: "delete",
   input: z.object({ date: ez.dateIn() }),
   output: z.object({}),
-  handler: async ({ input, ctx: { precipitation } }) => {
-    await precipitation.deleteValue(input.date);
+  handler: async ({ input, ctx: { precipitation, farmId } }) => {
+    await precipitation.deleteValue(farmId, input.date);
     return {};
   },
 });

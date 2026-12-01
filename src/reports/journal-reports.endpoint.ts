@@ -4,7 +4,7 @@ import { z } from "zod";
 import { farmEndpointFactory } from "../endpoint-factory";
 import { readableJournalTypes } from "../journal/journal.endpoint";
 
-const MAX_REPORT_YEARS = 5;
+const MAX_REPORT_YEARS = 2;
 
 export const downloadJournalReport = farmEndpointFactory.build({
   method: "post",
