@@ -89,6 +89,11 @@ describe("Precipitation", () => {
       }),
     ]);
 
+    // an imported value isn't deleted: the next import would bring it back
+    const deleteImported = await request("DELETE", "/v1/precipitation/byDate/2024-06-02", undefined, owner.jwt);
+    expect(deleteImported.status).toBe(200);
+    expect((await list(owner.jwt)).measurements).toHaveLength(2);
+
     // entering an imported day by hand turns it into a manual value
     await setValue(owner.jwt, "2024-06-02", { amountMm: 6 });
     expect((await list(owner.jwt)).measurements[1]).toEqual(

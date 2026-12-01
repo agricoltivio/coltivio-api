@@ -29,7 +29,7 @@ export async function runPrecipitationImport(now: Date = new Date()): Promise<vo
     try {
       const station = await findStation(stationAbbr);
       if (!station) throw new Error(`MeteoSwiss station ${stationAbbr} not found`);
-      const values = await loadStationValues(station, fromDate);
+      const values = await loadStationValues(station, fromDate, { recentOnly: true });
       for (const farmId of farmIds) {
         await importPrecipitationValues({ admin: adminDrizzle }, farmId, stationAbbr, values);
       }

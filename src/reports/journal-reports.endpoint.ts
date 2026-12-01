@@ -1,7 +1,10 @@
 import { ez } from "express-zod-api";
+import createHttpError from "http-errors";
 import { z } from "zod";
 import { farmEndpointFactory } from "../endpoint-factory";
 import { readableJournalTypes } from "../journal/journal.endpoint";
+
+const MAX_REPORT_YEARS = 5;
 
 export const downloadJournalReport = farmEndpointFactory.build({
   method: "post",
@@ -20,6 +23,11 @@ export const downloadJournalReport = farmEndpointFactory.build({
     fileName: z.string(),
   }),
   handler: async ({ input, ctx }) => {
+    if (input.fromDate > input.toDate) throw createHttpError(400, "fromDate must not be after toDate");
+    // a report holds every entry (and image) of the period in memory
+    const maxToDate = new Date(input.fromDate);
+    maxToDate.setUTCFullYear(maxToDate.getUTCFullYear() + MAX_REPORT_YEARS);
+    if (input.toDate >= maxToDate) throw createHttpError(400, `The period may span at most ${MAX_REPORT_YEARS} years`);
     // Same access as the combined journal: only the journals the caller can read
     const readableTypes = await readableJournalTypes(ctx);
     const types = input.types ? readableTypes.filter((type) => input.types?.includes(type)) : readableTypes;

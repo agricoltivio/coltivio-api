@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { RlsDb } from "../db/db";
 import { farms, precipitationMeasurements } from "../db/schema";
 import { CodedError } from "../errors";
@@ -37,11 +37,11 @@ export async function importPrecipitationValues(
   await db.admin
     .insert(precipitationMeasurements)
     .values(
-      values.map((value) => ({
+      values.map((value): typeof precipitationMeasurements.$inferInsert => ({
         farmId,
         date: value.date,
         amountMm: roundAmount(value.amountMm),
-        source: "meteoswiss" as const,
+        source: "meteoswiss",
         stationAbbr,
       }))
     )
@@ -57,10 +57,16 @@ export async function importPrecipitationValues(
 }
 
 /** The values of a station from `fromDate` on: this year's from "recent", earlier ones from "historical". */
-export async function loadStationValues(station: MeteoSwissStation, fromDate: Date): Promise<DailyPrecipitation[]> {
+export async function loadStationValues(
+  station: MeteoSwissStation,
+  fromDate: Date,
+  // the daily import only needs "recent": the historical file goes back to the first measurements
+  options: { recentOnly?: boolean } = {}
+): Promise<DailyPrecipitation[]> {
   const recent = await fetchDailyPrecipitation(station, "recent");
   const firstRecentDate = recent[0]?.date ?? new Date();
-  const historical = fromDate < firstRecentDate ? await fetchDailyPrecipitation(station, "historical") : [];
+  const historical =
+    !options.recentOnly && fromDate < firstRecentDate ? await fetchDailyPrecipitation(station, "historical") : [];
   return [...historical.filter((value) => value.date < firstRecentDate), ...recent].filter(
     (value) => value.date >= fromDate
   );
@@ -100,10 +106,13 @@ export function precipitationApi(db: RlsDb) {
     input: { date: Date; amountMm: number; note?: string | null }
   ): Promise<PrecipitationMeasurement> {
     return db.rls(async (tx) => {
-      const values = {
+      const values: Pick<
+        typeof precipitationMeasurements.$inferInsert,
+        "amountMm" | "note" | "source" | "stationAbbr"
+      > = {
         amountMm: roundAmount(input.amountMm),
         note: input.note ?? null,
-        source: "manual" as const,
+        source: "manual",
         stationAbbr: null,
       };
       const [measurement] = await tx
@@ -118,8 +127,33 @@ export function precipitationApi(db: RlsDb) {
     });
   }
 
+  /**
+   * Deletes a value entered by hand; with the import on, the station's value of that day comes back with the next
+   * import. Imported values aren't deleted (the import would bring them back): entering a value replaces them.
+   */
   async function deleteValue(date: Date): Promise<void> {
-    await db.rls((tx) => tx.delete(precipitationMeasurements).where(eq(precipitationMeasurements.date, date)));
+    await db.rls((tx) =>
+      tx
+        .delete(precipitationMeasurements)
+        .where(and(eq(precipitationMeasurements.date, date), eq(precipitationMeasurements.source, "manual")))
+    );
+  }
+
+  /** The MeteoSwiss stations values of the period were imported from. */
+  async function importStations(fromDate: Date, toDate: Date): Promise<string[]> {
+    const rows = await db.rls((tx) =>
+      tx
+        .selectDistinct({ stationAbbr: precipitationMeasurements.stationAbbr })
+        .from(precipitationMeasurements)
+        .where(
+          and(
+            gte(precipitationMeasurements.date, fromDate),
+            lte(precipitationMeasurements.date, toDate),
+            isNotNull(precipitationMeasurements.stationAbbr)
+          )
+        )
+    );
+    return rows.flatMap((row) => (row.stationAbbr ? [row.stationAbbr] : []));
   }
 
   async function farmLocation(farmId: string): Promise<{ lat: number; lon: number } | null> {
@@ -163,13 +197,23 @@ export function precipitationApi(db: RlsDb) {
   async function setStation(farmId: string, stationAbbr: string | null): Promise<void> {
     const station = stationAbbr ? await findStation(stationAbbr) : null;
     if (stationAbbr && !station) throw new CodedError("unknown_weather_station", `Unknown station ${stationAbbr}`);
+    // Download first: if MeteoSwiss can't be reached, the station isn't saved half set up (without its history)
+    const values = station
+      ? await loadStationValues(station, new Date(Date.UTC(new Date().getUTCFullYear() - 1, 0, 1)))
+      : [];
     // Members with field calendar write access may change it: the farms table itself is owner-only
     await db.admin.update(farms).set({ precipitationStationAbbr: stationAbbr }).where(eq(farms.id, farmId));
-    if (station) {
-      const fromDate = new Date(Date.UTC(new Date().getUTCFullYear() - 1, 0, 1));
-      await importPrecipitationValues(db, farmId, station.abbr, await loadStationValues(station, fromDate));
-    }
+    if (station) await importPrecipitationValues(db, farmId, station.abbr, values);
   }
 
-  return { listMeasurements, monthlyTotals, setManualValue, deleteValue, nearestToFarm, getStation, setStation };
+  return {
+    listMeasurements,
+    monthlyTotals,
+    setManualValue,
+    deleteValue,
+    importStations,
+    nearestToFarm,
+    getStation,
+    setStation,
+  };
 }

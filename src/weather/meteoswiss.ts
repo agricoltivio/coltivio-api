@@ -8,6 +8,7 @@ const COLLECTIONS = ["ogd-smn-precip", "ogd-smn"] as const;
 type MeteoSwissCollection = (typeof COLLECTIONS)[number];
 
 const STATION_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+const INCOMPLETE_LIST_TTL_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export type MeteoSwissStation = {
@@ -118,7 +119,8 @@ let stationCache: { stations: MeteoSwissStation[]; loadedAt: number } | null = n
 /** All stations with daily precipitation; a station in both networks counts once. Cached for a day. */
 export async function listStations(): Promise<MeteoSwissStation[]> {
   if (stationCache && Date.now() - stationCache.loadedAt < STATION_LIST_TTL_MS) return stationCache.stations;
-  const lists = await Promise.all(
+  // One network failing doesn't take the stations of the other with it
+  const results = await Promise.allSettled(
     COLLECTIONS.map(async (collection) =>
       parseStationsCsv(
         await fetchText(`${DATA_BASE_URL}/ch.meteoschweiz.${collection}/${collection}_meta_stations.csv`, "latin1"),
@@ -126,11 +128,21 @@ export async function listStations(): Promise<MeteoSwissStation[]> {
       )
     )
   );
+  const lists = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+  if (lists.length === 0) {
+    const failure = results.find((result) => result.status === "rejected");
+    throw failure?.status === "rejected" ? failure.reason : new Error("MeteoSwiss station lists unavailable");
+  }
+  // cache an incomplete list only briefly, so the missing network comes back soon
+  const complete = lists.length === COLLECTIONS.length;
   const byAbbr = new Map<string, MeteoSwissStation>();
   for (const station of lists.flat()) {
     if (!byAbbr.has(station.abbr)) byAbbr.set(station.abbr, station);
   }
-  stationCache = { stations: [...byAbbr.values()], loadedAt: Date.now() };
+  stationCache = {
+    stations: [...byAbbr.values()],
+    loadedAt: complete ? Date.now() : Date.now() - STATION_LIST_TTL_MS + INCOMPLETE_LIST_TTL_MS,
+  };
   return stationCache.stations;
 }
 

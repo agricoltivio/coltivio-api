@@ -95,11 +95,13 @@ export function journalApi(db: RlsDb) {
     previewLength: number | null = LIST_PREVIEW_LENGTH
   ): Promise<CombinedJournalEntry[]> {
     if (filter.types.length === 0) return [];
-    // A plot or animal filter only keeps the journal it belongs to
+    // A plot or animal filter only keeps the journal(s) it belongs to; both together: those plots' and
+    // those animals' entries
+    const hasPlotFilter = (filter.plotIds?.length ?? 0) > 0;
+    const hasAnimalFilter = (filter.animalIds?.length ?? 0) > 0;
     const types = filter.types.filter((type) => {
-      if (filter.plotIds?.length && type !== "plot") return false;
-      if (filter.animalIds?.length && type !== "animal") return false;
-      return true;
+      if (!hasPlotFilter && !hasAnimalFilter) return true;
+      return (type === "plot" && hasPlotFilter) || (type === "animal" && hasAnimalFilter);
     });
     if (types.length === 0) return [];
 
@@ -191,7 +193,7 @@ export function journalApi(db: RlsDb) {
       );
       const pagingClause = paging ? sql` limit ${paging.limit} offset ${paging.offset}` : sql``;
       const result = await tx.execute<CombinedJournalRow>(
-        sql`select * from (${union}) entries order by date desc, created_at desc${pagingClause}`
+        sql`select * from (${union}) entries order by date desc, created_at desc, id desc${pagingClause}`
       );
       const rows = result.map((row) => ({
         id: row.id,

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import crypto from "crypto";
 import sharp from "sharp";
-import { cleanDb, getAdminDb, request } from "./helpers";
+import { cleanDb, getAdminDb, rawRequest, request } from "./helpers";
 import { farmJournalImages } from "../db/schema";
 import { createAnimal, createFarmMember, createPlot, createUserWithFarm } from "./test-utils";
 
@@ -65,7 +65,7 @@ describe("Combined journal", () => {
   });
 
   it("filters by type, period, plot and search", async () => {
-    const { owner, plot } = await farmWithEntries();
+    const { owner, plot, animal } = await farmWithEntries();
 
     const onlyFarm = await listCombined(owner.jwt, "?types=farm");
     expect(onlyFarm.entries.map((entry) => entry.title)).toEqual(["Stall repariert"]);
@@ -78,6 +78,14 @@ describe("Combined journal", () => {
 
     const byPlot = await listCombined(owner.jwt, `?plotIds=${plot.id}`);
     expect(byPlot.entries.map((entry) => entry.title)).toEqual(["Unkraut"]);
+
+    // a plot and an animal together: the entries of both
+    const plotAndAnimal = await listCombined(owner.jwt, `?plotIds=${plot.id}&animalIds=${animal.id}`);
+    expect(plotAndAnimal.entries.map((entry) => entry.title)).toEqual(["Unkraut", "Lahm"]);
+
+    // an id that isn't a UUID is a bad request, not a server error
+    const invalid = await request("GET", "/v1/journal?plotIds=abc", undefined, owner.jwt);
+    expect(invalid.status).toBe(400);
 
     // search in the text, case-insensitive
     const search = await listCombined(owner.jwt, "?search=vorderbein");
@@ -209,6 +217,35 @@ describe("Journal PDF report", () => {
       includeImages: false,
     });
     expect(countPdfImages(withoutImages.pdf)).toBe(0);
+  });
+
+  it("rejects a period ending before it starts or longer than 5 years", async () => {
+    const owner = await createUserWithFarm({}, "owner@test.com", { withActiveMembership: true });
+    const reversed = await request(
+      "POST",
+      "/v1/reports/journal/download",
+      { fromDate: "2024-12-31", toDate: "2024-01-01" },
+      owner.jwt
+    );
+    expect(reversed.status).toBe(400);
+    const tooLong = await request(
+      "POST",
+      "/v1/reports/journal/download",
+      { fromDate: "2015-01-01", toDate: "2024-12-31" },
+      owner.jwt
+    );
+    expect(tooLong.status).toBe(400);
+  });
+
+  it("names the file without escaped characters or slashes", async () => {
+    const owner = await createUserWithFarm({}, "owner@test.com", { withActiveMembership: true });
+    const res = await rawRequest("POST", "/v1/reports/journal/download", {
+      body: { fromDate: "2024-06-01", toDate: "2024-12-31" },
+      headers: { Authorization: `Bearer ${owner.jwt}`, "Accept-Language": "en" },
+    });
+    expect(res.status).toBe(200);
+    const { fileName } = ((await res.json()) as { data: ReportResponse }).data;
+    expect(fileName).toBe("Diary 06.01.2024 - 12.31.2024.pdf");
   });
 
   it("creates a report for a member and for a period without entries", async () => {

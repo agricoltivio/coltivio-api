@@ -312,15 +312,12 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
       const { includeImages, includePrecipitation } = options;
 
       // Precipitation: monthly totals, and the MeteoSwiss stations the values came from
-      const [monthlyTotals, measurements] = includePrecipitation
+      const [monthlyTotals, importStations] = includePrecipitation
         ? await Promise.all([
             precipitation.monthlyTotals(filter.fromDate, filter.toDate),
-            precipitation.listMeasurements(filter.fromDate, filter.toDate),
+            precipitation.importStations(filter.fromDate, filter.toDate),
           ])
         : [[], []];
-      const importStations = [
-        ...new Set(measurements.flatMap((measurement) => (measurement.stationAbbr ? [measurement.stationAbbr] : []))),
-      ];
 
       // All images up front, downloaded a few at a time (the PDF is drawn synchronously)
       const imagesByEntry = new Map<string, ReportImage[]>();
@@ -348,7 +345,10 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
           .fillColor(COLORS.accent)
           .font("Helvetica-Bold")
           .fontSize(20)
-          .text(t("journal_report.title", { fromDate: fromLabel, toDate: toLabel }));
+          // not HTML: i18next would escape the "/" of en/fr/it dates
+          .text(
+            t("journal_report.title", { fromDate: fromLabel, toDate: toLabel, interpolation: { escapeValue: false } })
+          );
         doc.moveDown(0.2);
         doc
           .fillColor(COLORS.muted)
@@ -448,7 +448,13 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
         }
       });
 
-      const fileName = `${t("journal_report.file_name", { fromDate: fromLabel, toDate: toLabel })}.pdf`;
+      // no "/" in a file name: dates like 06/01/2024 become 06.01.2024
+      const fileDate = (label: string) => label.replace(/[/\\]/g, ".");
+      const fileName = `${t("journal_report.file_name", {
+        fromDate: fileDate(fromLabel),
+        toDate: fileDate(toLabel),
+        interpolation: { escapeValue: false },
+      })}.pdf`;
       return { buffer, fileName };
     },
   };
