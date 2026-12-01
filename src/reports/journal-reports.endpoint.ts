@@ -12,6 +12,8 @@ export const downloadJournalReport = farmEndpointFactory.build({
     types: z.array(z.enum(["farm", "plot", "animal"])).optional(),
     // the entries' photos; without them the PDF is small and quick to generate
     includeImages: z.boolean().default(true),
+    // monthly precipitation (chart and table) at the end; only with field calendar access
+    includePrecipitation: z.boolean().default(true),
   }),
   output: z.object({
     base64: z.string(),
@@ -26,7 +28,7 @@ export const downloadJournalReport = farmEndpointFactory.build({
       {
         includeImages: input.includeImages,
         // precipitation needs field calendar access, like plot journals
-        includePrecipitation: readableTypes.includes("plot"),
+        includePrecipitation: input.includePrecipitation && readableTypes.includes("plot"),
       }
     );
     return { base64: buffer.toString("base64"), fileName };

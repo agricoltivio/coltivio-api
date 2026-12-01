@@ -14,6 +14,11 @@ const COLORS = { text: "#1f2d30", muted: "#6b7b7e", accent: "#2a5159", rule: "#d
 const IMAGES_PER_ROW = 3;
 const IMAGE_ROW_HEIGHT = 170;
 const IMAGE_GAP = 8;
+// Space above and below an entry's images (pt)
+const IMAGE_BLOCK_SPACING = 8;
+// Bar colors of the precipitation chart, one per year (oldest first)
+const CHART_YEAR_COLORS = ["#82d59d", "#2a5159", "#db751d", "#5b8fd6", "#b05bd6", "#d65b7a"];
+const CHART_HEIGHT = 150;
 // Longest side of an image in the PDF (px): sharp enough for A4, keeps the file small
 const IMAGE_MAX_PIXELS = 1400;
 const IMAGE_DOWNLOAD_CONCURRENCY = 6;
@@ -113,15 +118,90 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
   const journal = journalApi(rlsDb);
   const precipitation = precipitationApi(rlsDb);
 
-  // Monthly precipitation totals as a table with a total per year, after the entries
+  // Bars per month, one per year next to each other, with a light grid and a legend of the years
+  function drawPrecipitationChart(
+    doc: PDFKit.PDFDocument,
+    monthlyTotals: PrecipitationMonthlyTotal[],
+    contentWidth: number
+  ) {
+    const years = [...new Set(monthlyTotals.map((total) => total.year))].sort((first, second) => first - second);
+    const maxAmount = Math.max(...monthlyTotals.map((total) => total.amountMm), 1);
+    // a round top of the axis: 50 mm steps, 4 gridlines
+    const axisMax = Math.ceil(maxAmount / 50) * 50;
+    const axisLabelWidth = 40;
+    const chartLeft = PAGE_MARGIN + axisLabelWidth;
+    const chartWidth = contentWidth - axisLabelWidth;
+    const legendHeight = 18;
+    const monthLabelHeight = 14;
+    if (doc.y + CHART_HEIGHT + monthLabelHeight + legendHeight > doc.page.height - PAGE_MARGIN) doc.addPage();
+    const top = doc.y;
+    const bottom = top + CHART_HEIGHT;
+
+    // grid and axis labels
+    doc.font("Helvetica").fontSize(7);
+    for (let step = 0; step <= 4; step++) {
+      const value = (axisMax / 4) * step;
+      const y = bottom - (CHART_HEIGHT * step) / 4;
+      doc
+        .moveTo(chartLeft, y)
+        .lineTo(chartLeft + chartWidth, y)
+        .strokeColor(step === 0 ? COLORS.muted : COLORS.rule)
+        .lineWidth(0.5)
+        .stroke();
+      doc
+        .fillColor(COLORS.muted)
+        .text(`${value} mm`, PAGE_MARGIN, y - 4, { width: axisLabelWidth - 6, align: "right", lineBreak: false });
+    }
+
+    // bars and month labels
+    const groupWidth = chartWidth / 12;
+    const barGap = 1;
+    const barWidth = Math.max(2, (groupWidth * 0.75 - barGap * (years.length - 1)) / years.length);
+    const groupInset = (groupWidth - (barWidth * years.length + barGap * (years.length - 1))) / 2;
+    for (let month = 1; month <= 12; month++) {
+      const groupLeft = chartLeft + groupWidth * (month - 1);
+      years.forEach((year, yearIndex) => {
+        const amount = monthlyTotals.find((total) => total.year === year && total.month === month)?.amountMm ?? 0;
+        const height = (amount / axisMax) * CHART_HEIGHT;
+        if (height <= 0) return;
+        doc
+          .rect(groupLeft + groupInset + yearIndex * (barWidth + barGap), bottom - height, barWidth, height)
+          .fill(CHART_YEAR_COLORS[yearIndex % CHART_YEAR_COLORS.length]);
+      });
+      const monthLabel = new Date(Date.UTC(2000, month - 1, 1)).toLocaleDateString(locale, {
+        month: "short",
+        timeZone: "UTC",
+      });
+      doc
+        .fillColor(COLORS.muted)
+        .fontSize(7)
+        .text(monthLabel, groupLeft, bottom + 3, { width: groupWidth, align: "center", lineBreak: false });
+    }
+
+    // legend
+    let legendX = chartLeft;
+    const legendY = bottom + monthLabelHeight + 4;
+    years.forEach((year, yearIndex) => {
+      doc.rect(legendX, legendY + 1, 8, 8).fill(CHART_YEAR_COLORS[yearIndex % CHART_YEAR_COLORS.length]);
+      doc
+        .fillColor(COLORS.text)
+        .fontSize(8)
+        .text(String(year), legendX + 12, legendY, { lineBreak: false });
+      legendX += 50;
+    });
+    doc.x = PAGE_MARGIN;
+    doc.y = legendY + legendHeight + 6;
+  }
+
+  // Monthly precipitation totals as a chart and a table with a total per year, after the entries
   function drawPrecipitationTable(
     doc: PDFKit.PDFDocument,
     monthlyTotals: PrecipitationMonthlyTotal[],
     importStations: string[],
     contentWidth: number
   ) {
-    const rowHeight = 18;
-    const tableHeight = (monthlyTotals.length + 4) * rowHeight;
+    const rowHeight = 16;
+    const tableHeight = 14 * rowHeight;
     if (doc.y + Math.min(tableHeight, 200) > doc.page.height - PAGE_MARGIN) doc.addPage();
     doc.moveDown(1);
     doc
@@ -134,43 +214,62 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
       doc.fillColor(COLORS.text).font("Helvetica").fontSize(10).text(t("journal_report.precipitation.no_data"));
       return;
     }
-    const amountX = PAGE_MARGIN + contentWidth - 120;
-    const drawRow = (label: string, amount: string, bold: boolean) => {
+    drawPrecipitationChart(doc, monthlyTotals, contentWidth);
+    // Months as rows, one column per year, the yearly totals last
+    const years = [...new Set(monthlyTotals.map((total) => total.year))].sort((first, second) => first - second);
+    const labelWidth = 110;
+    const columnWidth = Math.min(90, (contentWidth - labelWidth) / years.length);
+    const formatMm = (amountMm: number) =>
+      `${amountMm.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mm`;
+    const drawRow = (label: string, values: string[], bold: boolean) => {
       if (doc.y + rowHeight > doc.page.height - PAGE_MARGIN) doc.addPage();
       const y = doc.y;
       doc
         .fillColor(COLORS.text)
         .font(bold ? "Helvetica-Bold" : "Helvetica")
-        .fontSize(10)
-        .text(label, PAGE_MARGIN, y, { width: amountX - PAGE_MARGIN, lineBreak: false });
-      doc.text(amount, amountX, y, { width: 120, align: "right", lineBreak: false });
+        .fontSize(9)
+        .text(label, PAGE_MARGIN, y, { width: labelWidth, lineBreak: false });
+      values.forEach((value, index) => {
+        doc.text(value, PAGE_MARGIN + labelWidth + columnWidth * index, y, {
+          width: columnWidth,
+          align: "right",
+          lineBreak: false,
+        });
+      });
       doc
-        .moveTo(PAGE_MARGIN, y + rowHeight - 4)
-        .lineTo(PAGE_MARGIN + contentWidth, y + rowHeight - 4)
+        .moveTo(PAGE_MARGIN, y + rowHeight - 5)
+        .lineTo(PAGE_MARGIN + labelWidth + columnWidth * years.length, y + rowHeight - 5)
         .strokeColor(COLORS.rule)
         .lineWidth(0.5)
         .stroke();
       doc.y = y + rowHeight;
     };
-    const formatMm = (amountMm: number) =>
-      `${amountMm.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mm`;
-    const years = [...new Set(monthlyTotals.map((total) => total.year))];
-    for (const year of years) {
-      const ofYear = monthlyTotals.filter((total) => total.year === year);
-      for (const total of ofYear) {
-        const monthLabel = new Date(Date.UTC(total.year, total.month - 1, 1)).toLocaleDateString(locale, {
-          month: "long",
-          year: "numeric",
-          timeZone: "UTC",
-        });
-        drawRow(monthLabel, formatMm(total.amountMm), false);
-      }
+    drawRow(
+      t("journal_report.precipitation.month"),
+      years.map((year) => String(year)),
+      true
+    );
+    for (let month = 1; month <= 12; month++) {
+      const monthLabel = new Date(Date.UTC(2000, month - 1, 1)).toLocaleDateString(locale, {
+        month: "long",
+        timeZone: "UTC",
+      });
       drawRow(
-        `${t("journal_report.precipitation.total")} ${year}`,
-        formatMm(ofYear.reduce((sum, total) => sum + total.amountMm, 0)),
-        true
+        monthLabel,
+        years.map((year) => {
+          const total = monthlyTotals.find((entry) => entry.year === year && entry.month === month);
+          return total ? formatMm(total.amountMm) : "–";
+        }),
+        false
       );
     }
+    drawRow(
+      t("journal_report.precipitation.total"),
+      years.map((year) =>
+        formatMm(monthlyTotals.filter((total) => total.year === year).reduce((sum, total) => sum + total.amountMm, 0))
+      ),
+      true
+    );
     if (importStations.length > 0) {
       doc.moveDown(0.5);
       doc
@@ -297,12 +396,13 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
             );
           doc.moveDown(0.5);
 
-          // Images in rows, each row centered
-          for (const row of layoutImageRows(images, contentWidth)) {
+          // Images in rows, left aligned, with some space around them
+          const imageRows = layoutImageRows(images, contentWidth);
+          if (imageRows.length > 0) doc.y += IMAGE_BLOCK_SPACING;
+          for (const row of imageRows) {
             const rowHeight = row[0].height;
             if (doc.y + rowHeight > pageBottom()) doc.addPage();
-            const rowWidth = row.reduce((sum, cell) => sum + cell.width, 0) + IMAGE_GAP * (row.length - 1);
-            let x = PAGE_MARGIN + (contentWidth - rowWidth) / 2;
+            let x = PAGE_MARGIN;
             const y = doc.y;
             for (const cell of row) {
               doc.image(images[cell.index].data, x, y, { width: cell.width, height: cell.height });
@@ -310,6 +410,7 @@ export function journalReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "
             }
             doc.y = y + rowHeight + IMAGE_GAP;
           }
+          if (imageRows.length > 0) doc.y += IMAGE_BLOCK_SPACING - IMAGE_GAP;
 
           if (entry.content) {
             doc.moveDown(0.2);
