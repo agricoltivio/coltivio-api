@@ -181,7 +181,7 @@ const createAnimalSchema = z.object({
   notes: z.string().optional().nullable(),
   // Day from which a herdId change applies. Defaults to today.
   herdEffectiveDate: ez.dateIn().optional().nullable(),
-  // An animal of another farm: no ear tag, no herd, can't be changed later. Defaults to false.
+  // An animal of another farm, left out of the animal list by default. Defaults to false.
   external: z.boolean().optional(),
   originFarm: z.string().optional().nullable(),
 });
