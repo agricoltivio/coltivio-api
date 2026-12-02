@@ -348,6 +348,7 @@ import {
 import { sendFieldCalendarReport, downloadFieldCalendarReport } from "./reports/field-calendar-reports.endpoint";
 import { downloadTreatmentReport } from "./reports/treatment-reports.endpoint";
 import { downloadOutdoorJournalReport } from "./reports/outdoor-journal-reports.endpoint";
+import { downloadJournalReport } from "./reports/journal-reports.endpoint";
 import {
   createMeadowEndpoint,
   deleteMeadowEndpoint,
@@ -453,10 +454,30 @@ import {
   requestFarmJournalImageSignedUrlEndpoint,
   updateFarmJournalEntryEndpoint,
 } from "./farm/farm-journal.endpoint";
+import { listCombinedJournalEntriesEndpoint } from "./journal/journal.endpoint";
+import {
+  deletePrecipitationEndpoint,
+  getPrecipitationStationEndpoint,
+  listNearestWeatherStationsEndpoint,
+  listPrecipitationEndpoint,
+  setPrecipitationEndpoint,
+  setPrecipitationStationEndpoint,
+} from "./weather/precipitation.endpoint";
 
 export const routing: Routing = {
   healthz: healthEndpoint,
   v1: {
+    // farm, plot and animal journal entries in one list
+    journal: listCombinedJournalEntriesEndpoint,
+    // daily precipitation of the farm, entered or imported from MeteoSwiss
+    precipitation: {
+      "": { get: listPrecipitationEndpoint },
+      byDate: {
+        ":date": { put: setPrecipitationEndpoint, delete: deletePrecipitationEndpoint },
+      },
+      stations: { get: listNearestWeatherStationsEndpoint },
+      station: { get: getPrecipitationStationEndpoint, put: setPrecipitationStationEndpoint },
+    },
     layers: {
       plots: {
         bbox: getPlotsLayerForBoundingBoxEndpoint,
@@ -886,6 +907,9 @@ export const routing: Routing = {
       },
       outdoorjournal: {
         download: downloadOutdoorJournalReport,
+      },
+      journal: {
+        download: downloadJournalReport,
       },
       animals: {
         download: downloadAnimalsReport,

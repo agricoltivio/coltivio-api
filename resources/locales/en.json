@@ -560,5 +560,26 @@
     "body_today": "Today: {{names}}",
     "body_tomorrow": "Tomorrow: {{names}}",
     "body_in_days": "In {{days}} days: {{names}}"
+  },
+  "journal_report": {
+    "file_name": "Diary {{fromDate}} - {{toDate}}",
+    "title": "Diary {{fromDate}} – {{toDate}}",
+    "entry_count_one": "{{count}} entry",
+    "entry_count_other": "{{count}} entries",
+    "images_limited": "Only the first {{max}} photos are included, {{omitted}} more are left out. Choose a shorter period for all photos.",
+    "no_entries": "No entries in this period.",
+    "types": {
+      "farm": "Farm",
+      "plot": "Plot",
+      "animal": "Animal"
+    },
+    "page": "Page {{page}} of {{total}}",
+    "precipitation": {
+      "title": "Precipitation",
+      "month": "Month",
+      "total": "Total",
+      "source_meteoswiss": "Values partly from MeteoSwiss (station {{stations}}), source: MeteoSwiss",
+      "no_data": "No precipitation values in this period."
+    }
   }
 }

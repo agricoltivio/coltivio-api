@@ -155,6 +155,8 @@ export const farms = pgTable.withRLS(
     name: text().notNull(),
     address: text().notNull(),
     location: point(),
+    // MeteoSwiss station whose daily precipitation is imported; null: no import
+    precipitationStationAbbr: text(),
   },
   (table) => [
     pgPolicy("only farm members can read", {
@@ -3321,6 +3323,40 @@ export const farmJournalImages = pgTable.withRLS(
   ]
 );
 
+export const precipitationSourceEnum = pgEnum("precipitation_source", ["manual", "meteoswiss"]);
+
+// Daily precipitation of a farm: entered by hand, or imported from a MeteoSwiss station (farms.precipitationStationAbbr)
+export const precipitationMeasurements = pgTable.withRLS(
+  "precipitation_measurements",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, { onDelete: "cascade" }),
+    date: date({ mode: "date" }).notNull(),
+    // mm (l/m²), one decimal
+    amountMm: real().notNull(),
+    note: text(),
+    source: precipitationSourceEnum().notNull(),
+    // the MeteoSwiss station of an imported value
+    stationAbbr: text(),
+    createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp().notNull().defaultNow(),
+  },
+  (table) => [
+    // one value per farm and day
+    unique("precipitation_measurements_farm_date_unique").on(table.farmId, table.date),
+    check("precipitation_measurements_amount_non_negative", sql`${table.amountMm} >= 0`),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
 // Schema object for defineRelations (contains all tables)
 const tables = {
   federalFarmPlots,
@@ -4435,4 +4471,5 @@ export const membershipPaymentStatusSchema = z.enum(membershipPaymentStatusEnum.
 export const donationStatusSchema = z.enum(donationStatusEnum.enumValues);
 
 export const forumThreadTypeSchema = z.enum(forumThreadTypeEnum.enumValues);
+export const precipitationSourceSchema = z.enum(precipitationSourceEnum.enumValues);
 export const forumThreadStatusSchema = z.enum(forumThreadStatusEnum.enumValues);

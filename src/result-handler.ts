@@ -87,6 +87,9 @@ const statusByErrorCode: Record<ApiErrorCode, number> = {
   invalid_image_reference: 400,
   too_many_pending_images: 429,
   invalid_reference: 400,
+  farm_location_missing: 409,
+  unknown_weather_station: 400,
+  imported_value: 409,
 };
 
 const getPublicErrorMessage = (error: HttpError): string =>
