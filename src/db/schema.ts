@@ -1651,6 +1651,12 @@ export const animals = pgTable.withRLS(
     herdId: uuid(),
     color: text(),
     notes: text(),
+    // An animal of another farm (e.g. an insemination bull or the mother of a bought animal), mainly referenced as
+    // mother, father or sire. Left out of the animal list by default and of the counts; can be turned on and off
+    // (e.g. once the animal is bought).
+    external: boolean().notNull().default(false),
+    // Where an external animal comes from
+    originFarm: text(),
   },
   (table) => [
     // Target of composite FKs that keep references within the same farm
