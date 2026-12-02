@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "67cf2e23-5830-458e-ae2a-cface7e7838b",
+  "id": "f78d1334-02b2-4e0b-82a3-95829bd57b24",
   "prevIds": [
-    "b6e14f93-f699-4592-add8-3cace9f87db5"
+    "2a4ecca9-75e2-4ce6-ada3-d7def8b64880"
   ],
   "ddl": [
     {
@@ -1837,6 +1837,32 @@
       "generated": null,
       "identity": null,
       "name": "notes",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "animals"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "external",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "animals"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "origin_farm",
       "entityType": "columns",
       "schema": "public",
       "table": "animals"
