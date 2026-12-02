@@ -38,6 +38,9 @@ export const animalSchema = z.object({
   herdId: z.string().nullable(),
   color: z.string().nullable(),
   notes: z.string().nullable(),
+  // An animal of another farm, left out of the animal list by default
+  external: z.boolean(),
+  originFarm: z.string().nullable(),
 });
 
 export const latestAnimalWeightSchema = z.object({
@@ -178,6 +181,9 @@ const createAnimalSchema = z.object({
   notes: z.string().optional().nullable(),
   // Day from which a herdId change applies. Defaults to today.
   herdEffectiveDate: ez.dateIn().optional().nullable(),
+  // An animal of another farm, left out of the animal list by default. Defaults to false.
+  external: z.boolean().optional(),
+  originFarm: z.string().optional().nullable(),
 });
 
 const updateAnimalSchema = createAnimalSchema.partial();
@@ -204,6 +210,11 @@ export const getFarmAnimalsEndpoint = animalsRead.build({
       .optional()
       .transform((value) => value === "true")
       .default(true),
+    // animals of other farms are left out unless "true"
+    includeExternal: z
+      .string()
+      .optional()
+      .transform((value) => value === "true"),
   }),
   output: z.object({
     result: z.array(
@@ -215,7 +226,7 @@ export const getFarmAnimalsEndpoint = animalsRead.build({
     count: z.number(),
   }),
   handler: async ({ input, ctx: { animals, farmId } }) => {
-    const result = await animals.getAnimalsForFarm(farmId, input.onlyLiving, input.animalTypes);
+    const result = await animals.getAnimalsForFarm(farmId, input.onlyLiving, input.animalTypes, input.includeExternal);
     return {
       result,
       count: result.length,
@@ -357,6 +368,7 @@ const familyTreeNodeSchema = z.object({
   dateOfBirth: ez.dateOut(),
   dateOfDeath: ez.dateOut().nullable(),
   sex: animalSexSchema,
+  external: z.boolean(),
 });
 
 const familyTreeEdgeSchema = z.object({

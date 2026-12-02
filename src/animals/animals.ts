@@ -623,6 +623,7 @@ export type FamilyTreeNode = {
   dateOfBirth: Date;
   dateOfDeath: Date | null;
   sex: "male" | "female";
+  external: boolean;
 };
 
 export type FamilyTreeEdge = {
@@ -752,12 +753,15 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
     async getAnimalsForFarm(
       farmId: string,
       onlyLiving: boolean,
-      animalTypes?: AnimalType[]
+      animalTypes?: AnimalType[],
+      // animals of other farms are left out unless asked for
+      includeExternal: boolean = false
     ): Promise<Array<Animal & { milkAndMeatUsable: boolean; latestWeight: LatestAnimalWeight | null }>> {
       return rlsDb.rls(async (tx) => {
         const farmAnimals = await tx.query.animals.findMany({
           where: {
             farmId,
+            external: includeExternal ? undefined : false,
             type: { in: animalTypes },
             dateOfDeath: onlyLiving ? { isNull: true } : undefined,
           },
@@ -784,12 +788,24 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
     },
 
     async getFamilyTree(farmId: string, type: AnimalType): Promise<FamilyTreeResult> {
-      const allAnimals = await rlsDb.rls(async (tx) => {
+      const animalsOfType = await rlsDb.rls(async (tx) => {
         return tx.query.animals.findMany({
           where: { farmId, type },
           with: { earTag: true },
         });
       });
+      // Animals of other farms only show up as ancestors of a farm animal: walk up from the farm
+      // animals, so an external parent of an external animal without offspring here stays out too
+      const animalById = new Map(animalsOfType.map((a) => [a.id, a]));
+      const shownExternalIds = new Set<string>();
+      const toVisit = animalsOfType.filter((a) => !a.external).flatMap((a) => [a.motherId, a.fatherId]);
+      while (toVisit.length > 0) {
+        const parent = animalById.get(toVisit.pop() ?? "");
+        if (!parent || !parent.external || shownExternalIds.has(parent.id)) continue;
+        shownExternalIds.add(parent.id);
+        toVisit.push(parent.motherId, parent.fatherId);
+      }
+      const allAnimals = animalsOfType.filter((a) => !a.external || shownExternalIds.has(a.id));
 
       const animalIds = new Set(allAnimals.map((a) => a.id));
 
@@ -800,6 +816,7 @@ export function animalsApi(rlsDb: RlsDb, t: TFunction) {
         dateOfBirth: a.dateOfBirth,
         dateOfDeath: a.dateOfDeath ?? null,
         sex: a.sex,
+        external: a.external,
       }));
 
       const edges: FamilyTreeEdge[] = [];
