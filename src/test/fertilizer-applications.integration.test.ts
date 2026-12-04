@@ -194,6 +194,27 @@ describe("Fertilizer Applications CRUD", () => {
     expect(clearedApp!.additionalNotes).toBeNull();
   });
 
+  it.each(["drag_hose", "trailing_shoe", "splash_plate", "injection"] as const)(
+    "accepts slurry application method %s on applications and presets",
+    async (method) => {
+      const { jwt } = await createUserWithFarm();
+      const plot = await createPlot(jwt);
+      const fert = await createFertilizer(jwt, { name: "Slurry", unit: "m3", type: "organic" });
+      const [app] = await createFertilizerApplication(jwt, plot.id, fert.id, { method });
+      expect(app.method).toBe(method);
+
+      const presetRes = await request(
+        "POST",
+        "/v1/fertilizerApplications/presets",
+        { name: "Slurry preset", fertilizerId: fert.id, unit: "load", method, amountPerUnit: 10 },
+        jwt
+      );
+      expect(presetRes.status).toBe(200);
+      const preset = ((await presetRes.json()) as { data: { method: string } }).data;
+      expect(preset.method).toBe(method);
+    }
+  );
+
   it("ignores plot, geometry and size when updating a fertilizer application", async () => {
     const { jwt } = await createUserWithFarm();
     const plot = await createPlot(jwt);
