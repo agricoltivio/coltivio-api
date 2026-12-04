@@ -194,7 +194,7 @@ describe("Fertilizer Applications CRUD", () => {
     expect(clearedApp!.additionalNotes).toBeNull();
   });
 
-  it.each(["drag_hose", "trailing_shoe", "splash_plate", "injection"] as const)(
+  it.each(["trailing_hose", "trailing_shoe", "splash_plate", "injection"] as const)(
     "accepts slurry application method %s on applications and presets",
     async (method) => {
       const { jwt } = await createUserWithFarm();

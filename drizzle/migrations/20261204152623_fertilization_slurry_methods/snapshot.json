@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "b811eb95-dc08-4c03-a9db-ed2f2e969b2c",
+  "id": "eebabc4d-0ab0-49c6-a901-9d044211df26",
   "prevIds": [
     "f78d1334-02b2-4e0b-82a3-95829bd57b24"
   ],
@@ -199,7 +199,7 @@
         "spray",
         "spread",
         "other",
-        "drag_hose",
+        "trailing_hose",
         "trailing_shoe",
         "splash_plate",
         "injection"

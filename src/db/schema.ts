@@ -1323,7 +1323,7 @@ export const fertilizationMethod = pgEnum("fertilization_method", [
   "spray",
   "spread",
   "other",
-  "drag_hose",
+  "trailing_hose",
   "trailing_shoe",
   "splash_plate",
   "injection",
