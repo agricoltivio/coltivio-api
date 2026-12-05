@@ -1319,7 +1319,15 @@ export const payments = pgTable.withRLS(
 );
 
 export const fertilizerType = pgEnum("fertilizer_type", ["mineral", "organic"]);
-export const fertilizationMethod = pgEnum("fertilization_method", ["spray", "spread", "other"]);
+export const fertilizationMethod = pgEnum("fertilization_method", [
+  "spray",
+  "spread",
+  "other",
+  "trailing_hose",
+  "trailing_shoe",
+  "splash_plate",
+  "injection",
+]);
 
 export const fertilizers = pgTable.withRLS(
   "fertilizers",
