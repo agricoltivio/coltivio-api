@@ -3,7 +3,11 @@ import { describe, it, expect, beforeEach } from "@jest/globals";
 import { cleanDb, request } from "./helpers";
 import { createUserWithFarm, createCrop, createCropRotation, createPlot } from "./test-utils";
 
-type PlotResponse = { id: string; usage: number | null; currentCropRotation: { id: string } | null };
+type PlotResponse = {
+  id: string;
+  usage: number | null;
+  currentCropRotation: { id: string; cropId: string; usage: number | null; crop: { name: string } } | null;
+};
 
 const year = new Date().getFullYear();
 const thisYear = { fromDate: `${year}-01-01`, toDate: `${year}-12-31` };
@@ -111,16 +115,27 @@ describe("Plot usage code derived from the active crop rotation", () => {
     expect((await getPlot(jwt, plot.id)).usage).toBe(602);
   });
 
-  it("accepts and ignores a usage code sent on plot create and update", async () => {
+  it("creates a current-year rotation for a usage code sent on plot create, ignores it on update", async () => {
     const { jwt } = await createUserWithFarm();
-    const plot = await createPlot(jwt, { usage: 613 });
-    expect(plot.usage).toBeNull();
+    // 613 maps to Naturwiese, which every farm starts with (no default code): the code goes on the rotation
+    const created = await createPlot(jwt, { usage: 613 });
+    const plot = await getPlot(jwt, created.id);
+    expect(plot.usage).toBe(613);
+    expect(plot.currentCropRotation).toMatchObject({ usage: 613, crop: { name: "Naturwiese" } });
+
+    // a plot without a code gets no rotation
+    const withoutCode = await createPlot(jwt, {
+      geometry: squareGeometry(9.0),
+      name: "Without code",
+    });
+    expect(withoutCode.usage).toBeNull();
+    expect(withoutCode.currentCropRotation).toBeNull();
 
     const updateRes = await request("PATCH", `/v1/plots/byId/${plot.id}`, { usage: 611, name: "Renamed" }, jwt);
     expect(updateRes.status).toBe(200);
     const updated = ((await updateRes.json()) as { data: PlotResponse & { name: string } }).data;
     expect(updated.name).toBe("Renamed");
-    expect(updated.usage).toBeNull();
+    expect(updated.usage).toBe(613);
   });
 
   it("groups the dashboard plots by the derived usage code", async () => {
@@ -268,5 +283,54 @@ describe("Draft plans carry the usage code", () => {
     const applyRes = await request("POST", `/v1/cropRotations/draftPlans/byId/${plan.id}/apply`, undefined, jwt);
     expect(applyRes.status).toBe(200);
     expect((await getPlot(jwt, plot.id)).usage).toBe(612);
+  });
+});
+
+describe("Merging plots keeps the usage code", () => {
+  beforeEach(cleanDb);
+
+  async function createTwoPlots(jwt: string) {
+    const first = await createPlot(jwt, { name: "A", geometry: squareGeometry(8.0), size: 5000 });
+    const second = await createPlot(jwt, { name: "B", geometry: squareGeometry(8.05), size: 5000 });
+    return { first, second };
+  }
+
+  it.each(["keep_reference", "delete_and_migrate"] as const)(
+    "copies the primary plot's active rotation to the merged plot (%s)",
+    async (strategy) => {
+      const { jwt } = await createUserWithFarm();
+      const { first, second } = await createTwoPlots(jwt);
+      const meadow = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
+      const wheat = await createCrop(jwt, { name: "Winterweizen", category: "grain", usage: 513 });
+      await createCropRotation(jwt, first.id, meadow.id, thisYear);
+      await createCropRotation(jwt, second.id, wheat.id, { ...thisYear, usage: 514 });
+      const res = await request(
+        "POST",
+        "/v1/plots/merge",
+        { strategy, plotIds: [first.id, second.id], primaryPlotId: second.id, name: `Merged ${strategy}` },
+        jwt
+      );
+      expect(res.status).toBe(200);
+      const merged = ((await res.json()) as { data: PlotResponse }).data;
+      expect(merged.usage).toBe(514);
+      expect(merged.currentCropRotation?.cropId).toBe(wheat.id);
+      if (strategy === "keep_reference") {
+        // the kept source plots still have their own rotation
+        expect((await getPlot(jwt, second.id)).usage).toBe(514);
+      }
+    }
+  );
+
+  it("uses the sent usage code (older app versions) when the primary plot has no active rotation", async () => {
+    const { jwt } = await createUserWithFarm();
+    const { first, second } = await createTwoPlots(jwt);
+    const res = await request(
+      "POST",
+      "/v1/plots/merge",
+      { strategy: "delete_and_migrate", plotIds: [first.id, second.id], name: "Merged", usage: 613 },
+      jwt
+    );
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: PlotResponse }).data.usage).toBe(613);
   });
 });

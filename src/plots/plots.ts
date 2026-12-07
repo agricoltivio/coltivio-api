@@ -25,7 +25,7 @@ import {
   isOverlayUsage,
   PlotOverlayInput,
 } from "./plot-overlays";
-import { createPlotsWithCrops, PlotWithCropInput } from "./create-plots-with-crops";
+import { createPlotsWithCrops, createRotationsForUsageCodes, PlotWithCropInput } from "./create-plots-with-crops";
 import { repairedMultiPolygon } from "./plot-geometry";
 import { isKnownUsageCode } from "../crops/codeToCropsMapper";
 
@@ -40,7 +40,8 @@ export type PlotCreateInput = Omit<
   "id" | "farmId" | "geometry" | "archivedAt" | "legacyUsage"
 > & {
   geometry: MultiPolygon;
-  // Ignored, still sent by older app versions. The usage code is derived from the active crop rotation.
+  // Not stored on the plot: creating a plot with a usage code gives it a current-year rotation with the crop for that
+  // code, the plot's usage code is then derived from that rotation. Ignored on update.
   usage?: number;
 };
 export type PlotUpdateInput = Partial<Omit<PlotCreateInput, "archivedAt">> & { archived?: boolean };
@@ -126,19 +127,65 @@ async function cutOutOfOverlappingPlots(tx: Transaction, plotId: string, geometr
     );
 }
 
+// Copies the crop rotation covering today of a plot to other plots (split, merge), so they keep growing the same crop
+// and keep its usage code. The copy starts at the current occurrence and keeps the recurrence. Returns false if the
+// plot has no rotation covering today.
+async function copyActiveRotation(tx: Transaction, fromPlotId: string, toPlotIds: string[]): Promise<boolean> {
+  const today = new Date();
+  const rotations = await tx.query.cropRotations.findMany({
+    where: { plotId: fromPlotId },
+    orderBy: { fromDate: "desc" },
+    with: { recurrence: true, crop: { with: { family: true } } },
+  });
+  const activeOccurrence = rotations
+    .map(
+      (rotation) =>
+        expandRecurrence(rotation, today, today).find(
+          (occurrence) => occurrence.fromDate <= today && occurrence.toDate >= today
+        ) ?? null
+    )
+    .find((occurrence) => occurrence !== null);
+  if (!activeOccurrence) return false;
+  for (const toPlotId of toPlotIds) {
+    const [copiedRotation] = await tx
+      .insert(cropRotations)
+      .values({
+        ...farmIdColumnValue,
+        plotId: toPlotId,
+        cropId: activeOccurrence.cropId,
+        sowingDate: activeOccurrence.sowingDate,
+        fromDate: activeOccurrence.fromDate,
+        toDate: activeOccurrence.toDate,
+        usage: activeOccurrence.usage,
+      })
+      .returning({ id: cropRotations.id });
+    if (activeOccurrence.recurrence) {
+      await tx.insert(cropRotationYearlyRecurrences).values({
+        ...farmIdColumnValue,
+        cropRotationId: copiedRotation.id,
+        interval: activeOccurrence.recurrence.interval,
+        until: activeOccurrence.recurrence.until,
+      });
+    }
+  }
+  return true;
+}
+
 export function plotsApi(rlsDb: RlsDb, t: TFunction) {
   return {
-    async createPlot(plotInput: PlotCreateInput): Promise<Plot> {
-      const [plotId] = await this.createPlots([plotInput]);
+    async createPlot(farmId: string, plotInput: PlotCreateInput): Promise<Plot> {
+      const [plotId] = await this.createPlots(farmId, [plotInput]);
       const plot = await this.getPlotById(plotId);
       return plot!;
     },
 
     // Creates all plots in a single transaction. Each new plot is cut out of the existing plots it overlaps.
-    async createPlots(plotInputs: PlotCreateInput[]): Promise<string[]> {
+    // A usage code (e.g. from the parcel registry) gives the plot a current-year rotation with the crop for that code.
+    async createPlots(farmId: string, plotInputs: PlotCreateInput[]): Promise<string[]> {
       return rlsDb.rls(async (tx) => {
         const createdPlotIds: string[] = [];
-        for (const { usage: _ignoredUsage, ...plotInput } of plotInputs) {
+        const usageCodeEntries: { plotId: string; usage: number }[] = [];
+        for (const { usage, ...plotInput } of plotInputs) {
           const [plot] = await tx
             .insert(plots)
             .values({
@@ -153,7 +200,9 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
 
           await cutOutOfOverlappingPlots(tx, plot.id, plot.geom);
           createdPlotIds.push(plot.id);
+          if (usage !== undefined) usageCodeEntries.push({ plotId: plot.id, usage });
         }
+        await createRotationsForUsageCodes(tx, farmId, t, usageCodeEntries);
         return createdPlotIds;
       });
     },
@@ -512,51 +561,13 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
           ids.push(created.id);
         }
 
-        // The sub-plots keep growing what the original plot grows (and so keep its usage code): each gets a copy
-        // of the crop rotation covering today, starting at the current occurrence and keeping the recurrence.
+        // The sub-plots keep growing what the original plot grows (and so keep its usage code).
         // With delete_and_migrate the target sub-plot receives the original rotations instead.
-        const today = new Date();
-        const originalRotations = await tx.query.cropRotations.findMany({
-          where: { plotId },
-          orderBy: { fromDate: "desc" },
-          with: { recurrence: true, crop: { with: { family: true } } },
-        });
-        const activeOccurrence = originalRotations
-          .map(
-            (rotation) =>
-              expandRecurrence(rotation, today, today).find(
-                (occurrence) => occurrence.fromDate <= today && occurrence.toDate >= today
-              ) ?? null
-          )
-          .find((occurrence) => occurrence !== null);
-        if (activeOccurrence) {
-          const receivingIds =
-            options.strategy === "delete_and_migrate"
-              ? ids.filter((_, index) => index !== options.migrateToIndex)
-              : ids;
-          for (const subPlotId of receivingIds) {
-            const [copiedRotation] = await tx
-              .insert(cropRotations)
-              .values({
-                ...farmIdColumnValue,
-                plotId: subPlotId,
-                cropId: activeOccurrence.cropId,
-                sowingDate: activeOccurrence.sowingDate,
-                fromDate: activeOccurrence.fromDate,
-                toDate: activeOccurrence.toDate,
-                usage: activeOccurrence.usage,
-              })
-              .returning({ id: cropRotations.id });
-            if (activeOccurrence.recurrence) {
-              await tx.insert(cropRotationYearlyRecurrences).values({
-                ...farmIdColumnValue,
-                cropRotationId: copiedRotation.id,
-                interval: activeOccurrence.recurrence.interval,
-                until: activeOccurrence.recurrence.until,
-              });
-            }
-          }
-        }
+        await copyActiveRotation(
+          tx,
+          plotId,
+          options.strategy === "delete_and_migrate" ? ids.filter((_, index) => index !== options.migrateToIndex) : ids
+        );
 
         if (options.strategy === "keep_reference") {
           // Original plot is kept as a reference only (for field calendar etc.) with no area.
@@ -602,11 +613,14 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
     },
 
     async mergePlots(
+      farmId: string,
       plotIds: string[],
       plotData: {
         name: string;
         localId?: string;
-        // ignored, the usage code is derived from the active crop rotation
+        // plot whose active crop rotation the merged plot takes over, defaults to the first plot
+        primaryPlotId?: string;
+        // only used if the primary plot has no active rotation: gives the merged plot a rotation for that code
         usage?: number;
         additionalUsages?: string;
         cuttingDate?: Date | null;
@@ -637,6 +651,15 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
           .returning({ id: plots.id, geometry: plots.geometry, isEmpty: sql<boolean>`ST_IsEmpty(${plots.geometry})` });
         if (newPlot.isEmpty) {
           throw new CodedError("invalid_geometry", "Merged plot geometry has no area");
+        }
+
+        // The merged plot keeps growing what the primary plot grows (and so keeps its usage code). Older app versions
+        // send the primary plot's usage code instead, used when the primary plot has no active rotation.
+        const primaryPlotId =
+          plotData.primaryPlotId && plotIds.includes(plotData.primaryPlotId) ? plotData.primaryPlotId : plotIds[0];
+        const copied = await copyActiveRotation(tx, primaryPlotId, [newPlot.id]);
+        if (!copied && plotData.usage !== undefined) {
+          await createRotationsForUsageCodes(tx, farmId, t, [{ plotId: newPlot.id, usage: plotData.usage }]);
         }
 
         if (options.strategy === "delete_and_migrate") {

@@ -16,8 +16,7 @@ export type PlotWithCropInput = {
 };
 
 // Creates plots the way farm creation does: a crop per usage code (reusing the farm's existing crops) and a
-// current-year crop rotation with yearly recurrence per plot. The plot's usage code is derived from that rotation:
-// it is stored on the rotation whenever the crop's default usage code differs. Shared by createFarm and the import.
+// current-year crop rotation with yearly recurrence per plot. Shared by createFarm and the import.
 export async function createPlotsWithCrops(
   tx: Transaction,
   farmId: string,
@@ -39,6 +38,28 @@ export async function createPlotsWithCrops(
       }))
     )
     .returning({ id: plots.id });
+
+  // returning() keeps the order of the inserted values
+  await createRotationsForUsageCodes(
+    tx,
+    farmId,
+    t,
+    createdPlots.map((plot, index) => ({ plotId: plot.id, usage: inputs[index].usage }))
+  );
+  return createdPlots.map((plot) => plot.id);
+}
+
+// Gives each plot a current-year crop rotation with yearly recurrence for its usage code: the crop is the farm's crop
+// for that code (reused, or created like on farm creation; no code maps to the "unknown" crop). The plot's usage code
+// is derived from that rotation: it is stored on the rotation whenever the crop's default usage code differs.
+// Used by the imports and by plot create / merge when a usage code is sent.
+export async function createRotationsForUsageCodes(
+  tx: Transaction,
+  farmId: string,
+  t: TFunction,
+  entries: { plotId: string; usage: number | null }[]
+): Promise<void> {
+  if (entries.length === 0) return;
 
   const farmCrops = await tx
     .select({ id: crops.id, name: crops.name, usage: crops.usage })
@@ -64,7 +85,7 @@ export async function createPlotsWithCrops(
     }
   }
 
-  const codes = inputs.map((input) => input.usage ?? UNKNOWN_CROP_CODE);
+  const codes = entries.map((entry) => entry.usage ?? UNKNOWN_CROP_CODE);
   const missingCodes = [...new Set(codes.filter((code) => !cropByCode.has(code)))];
   for (const mapped of mapCodesToCrops(missingCodes, t)) {
     const { codes: mappedCodes, ...cropInput } = mapped;
@@ -88,16 +109,14 @@ export async function createPlotsWithCrops(
   const createdRotations = await tx
     .insert(cropRotations)
     .values(
-      createdPlots.map((plot, index) => {
-        // returning() keeps the order of the inserted values
-        const usage = inputs[index].usage;
+      entries.map(({ plotId, usage }) => {
         const crop = cropByCode.get(usage ?? UNKNOWN_CROP_CODE)!;
         return {
           farmId,
           cropId: crop.id,
           fromDate,
           toDate,
-          plotId: plot.id,
+          plotId,
           usage: usage !== null && usage !== crop.usage ? usage : null,
         };
       })
@@ -110,6 +129,4 @@ export async function createPlotsWithCrops(
       interval: 1,
     }))
   );
-
-  return createdPlots.map((plot) => plot.id);
 }
