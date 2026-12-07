@@ -25,7 +25,7 @@ export const plotSchema = z.object({
 const createPlotSchema = z.object({
   name: z.string(),
   localId: z.string().optional(),
-  usage: z.number().optional(),
+  usage: z.number().int().optional(),
   additionalUsages: z.string().optional(),
   cuttingDate: ez.dateIn().nullable().optional(),
   geometry: multiPolygonSchema,
@@ -225,7 +225,7 @@ const mergePlotsInputSchema = z.discriminatedUnion("strategy", [
     localId: z.string().optional(),
     // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds
     primaryPlotId: z.string().optional(),
-    usage: z.number().optional(),
+    usage: z.number().int().optional(),
     additionalUsages: z.string().optional(),
     cuttingDate: ez.dateIn().nullable().optional(),
     additionalNotes: z.string().optional(),
@@ -237,7 +237,7 @@ const mergePlotsInputSchema = z.discriminatedUnion("strategy", [
     localId: z.string().optional(),
     // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds
     primaryPlotId: z.string().optional(),
-    usage: z.number().optional(),
+    usage: z.number().int().optional(),
     additionalUsages: z.string().optional(),
     cuttingDate: ez.dateIn().nullable().optional(),
     additionalNotes: z.string().optional(),

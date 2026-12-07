@@ -32,14 +32,14 @@ const createCropSchema = z.object({
   name: z.string(),
   category: cropCategorySchema,
   variety: z.string().optional(),
-  usage: z.number().optional(),
+  usage: z.number().int().optional(),
   waitingTimeInYears: z.number().optional(),
   familyId: z.string().optional(),
   additionalNotes: z.string().optional(),
 });
 
 const updateCropSchema = createCropSchema.partial().extend({
-  usage: z.number().optional().nullable(),
+  usage: z.number().int().optional().nullable(),
   waitingTimeInYears: z.number().optional().nullable(),
   familyId: z.string().optional().nullable(),
 });

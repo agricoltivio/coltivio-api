@@ -100,6 +100,23 @@ export function expandRecurrence(
   }));
 }
 
+// The occurrence of a plot's rotations that covers the date, from the rotation with the latest start among those
+// that cover it. Shared by the plot endpoints (current rotation, derived usage code), the dashboard and split/merge,
+// so they all agree on a plot's current rotation.
+export function findActiveRotationOccurrence(
+  rotations: CropRotationWithRecurrence[],
+  date: Date
+): CropRotationWithRecurrenceResult | null {
+  const latestStartFirst = [...rotations].sort((a, b) => b.fromDate.getTime() - a.fromDate.getTime());
+  for (const rotation of latestStartFirst) {
+    const occurrence = expandRecurrence(rotation, date, date).find(
+      (candidate) => candidate.fromDate <= date && candidate.toDate >= date
+    );
+    if (occurrence) return occurrence;
+  }
+  return null;
+}
+
 export type DateRangeWithRecurrence = {
   fromDate: Date;
   toDate: Date;

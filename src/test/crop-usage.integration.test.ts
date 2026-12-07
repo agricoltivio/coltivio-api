@@ -101,6 +101,48 @@ describe("Plot usage code derived from the active crop rotation", () => {
     expect((await getPlot(jwt, plot.id)).usage).toBeNull();
   });
 
+  it("picks the rotation covering today, not the one with the latest start", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const coveringCrop = await createCrop(jwt, { name: "Kunstwiese", category: "grass", usage: 601 });
+    const laterCrop = await createCrop(jwt, { name: "Zwischenkultur", category: "other", usage: 556 });
+    const dayString = (daysFromToday: number, yearsBack: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + daysFromToday);
+      date.setFullYear(date.getFullYear() - yearsBack);
+      return date.toISOString().slice(0, 10);
+    };
+    // yearly around today, started two years ago
+    await createCropRotation(jwt, plot.id, coveringCrop.id, {
+      fromDate: dayString(-30, 2),
+      toDate: dayString(30, 2),
+      recurrence: { interval: 1 },
+    });
+    // yearly, starts later (last year) but its occurrences don't cover today
+    await createCropRotation(jwt, plot.id, laterCrop.id, {
+      fromDate: dayString(60, 1),
+      toDate: dayString(90, 1),
+      recurrence: { interval: 1 },
+    });
+    const result = await getPlot(jwt, plot.id);
+    expect(result.currentCropRotation?.cropId).toBe(coveringCrop.id);
+    expect(result.usage).toBe(601);
+
+    const listRes = await request("GET", "/v1/plots", undefined, jwt);
+    const list = ((await listRes.json()) as { data: { result: PlotResponse[] } }).data.result;
+    expect(list.find((entry) => entry.id === plot.id)?.usage).toBe(601);
+
+    const dashboardRes = await request("GET", "/v1/farm/dashboard", undefined, jwt);
+    const dashboard = ((await dashboardRes.json()) as { data: { plots: { byUsage: { usage: string }[] } } }).data;
+    expect(dashboard.plots.byUsage.map((entry) => entry.usage)).toEqual(["601"]);
+  });
+
+  it("rejects a usage code that isn't an integer", async () => {
+    const { jwt } = await createUserWithFarm();
+    const res = await request("POST", "/v1/crops", { name: "Weizen", category: "grain", usage: 513.5 }, jwt);
+    expect(res.status).toBe(400);
+  });
+
   it("follows yearly recurrences", async () => {
     const { jwt } = await createUserWithFarm();
     const plot = await createPlot(jwt);

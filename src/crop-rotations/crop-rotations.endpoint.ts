@@ -42,7 +42,7 @@ const createCropRotationSchema = z.object({
   sowingDate: ez.dateIn().optional(),
   fromDate: ez.dateIn(),
   toDate: ez.dateIn(),
-  usage: z.number().optional(),
+  usage: z.number().int().optional(),
   recurrence: recurrenceSchema.optional(),
 });
 
@@ -51,7 +51,7 @@ const updateCropRotationSchema = z.object({
   sowingDate: ez.dateIn().optional(),
   fromDate: ez.dateIn().optional(),
   toDate: ez.dateIn().optional(),
-  usage: z.number().optional().nullable(),
+  usage: z.number().int().optional().nullable(),
   recurrence: recurrenceSchema.optional().nullable(),
 });
 
@@ -171,7 +171,7 @@ export const createCropRotationsByPlotEndpoint = cropRotationsWrite.build({
         sowingDate: ez.dateIn().optional(),
         fromDate: ez.dateIn(),
         toDate: ez.dateIn(),
-        usage: z.number().optional(),
+        usage: z.number().int().optional(),
         recurrence: recurrenceSchema.optional(),
       })
     ),
@@ -201,7 +201,7 @@ export const planCropRotationsEndpoint = cropRotationsWrite.build({
             sowingDate: ez.dateIn().optional(),
             fromDate: ez.dateIn(),
             toDate: ez.dateIn(),
-            usage: z.number().optional(),
+            usage: z.number().int().optional(),
             recurrence: recurrenceSchema.optional(),
           })
         ),

@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, ne, SQL, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import escapeRegExp from "lodash/escapeRegExp";
-import { CropRotation, expandRecurrence } from "../crop-rotations/crop-rotations";
+import { CropRotation, findActiveRotationOccurrence } from "../crop-rotations/crop-rotations";
 import { TFunction } from "i18next";
 import { RlsDb, Transaction } from "../db/db";
 import { CodedError } from "../errors";
@@ -134,17 +134,9 @@ async function copyActiveRotation(tx: Transaction, fromPlotId: string, toPlotIds
   const today = new Date();
   const rotations = await tx.query.cropRotations.findMany({
     where: { plotId: fromPlotId },
-    orderBy: { fromDate: "desc" },
     with: { recurrence: true, crop: { with: { family: true } } },
   });
-  const activeOccurrence = rotations
-    .map(
-      (rotation) =>
-        expandRecurrence(rotation, today, today).find(
-          (occurrence) => occurrence.fromDate <= today && occurrence.toDate >= today
-        ) ?? null
-    )
-    .find((occurrence) => occurrence !== null);
+  const activeOccurrence = findActiveRotationOccurrence(rotations, today);
   if (!activeOccurrence) return false;
   for (const toPlotId of toPlotIds) {
     const [copiedRotation] = await tx
@@ -423,12 +415,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
         });
         if (plot) {
           const { cropRotations, legacyUsage: _legacyUsage, ...rest } = plot;
-          const [currentRotation] = cropRotations;
-          const currentCropRotation = currentRotation
-            ? (expandRecurrence(currentRotation, today, today).find(
-                (rotation) => rotation.fromDate <= today && rotation.toDate >= today
-              ) ?? null)
-            : null;
+          const currentCropRotation = findActiveRotationOccurrence(cropRotations, today);
           return {
             ...rest,
             currentCropRotation,
@@ -469,11 +456,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
           },
         });
         return plots.map(({ cropRotations, legacyUsage: _legacyUsage, ...plot }) => {
-          const currentCropRotation = cropRotations[0]
-            ? (expandRecurrence(cropRotations[0], today, today).find(
-                (rotation) => rotation.fromDate <= today && rotation.toDate >= today
-              ) ?? null)
-            : null;
+          const currentCropRotation = findActiveRotationOccurrence(cropRotations, today);
           return {
             ...plot,
             currentCropRotation,

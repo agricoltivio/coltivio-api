@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { and, count, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { TFunction } from "i18next";
-import { expandRecurrence } from "../crop-rotations/crop-rotations";
+import { expandRecurrence, findActiveRotationOccurrence } from "../crop-rotations/crop-rotations";
 import { RlsDb } from "../db/db";
 import * as tables from "../db/schema";
 import { MultiPolygon } from "../geo/geojson";
@@ -106,13 +106,14 @@ export function computePlotsByUsage(
   rotations: CropRotationWithCropAndRecurrence[]
 ): { usage: string; count: number; totalAreaM2: number }[] {
   const today = new Date();
-  // latest start first, like the current crop rotation of the plot endpoints
-  const activeRotations = rotations
-    .filter((rotation) => expandRecurrence(rotation, today, today).length > 0)
-    .sort((a, b) => b.fromDate.getTime() - a.fromDate.getTime());
+  const rotationsByPlotId = new Map<string, CropRotationWithCropAndRecurrence[]>();
+  for (const rotation of rotations) {
+    rotationsByPlotId.set(rotation.plotId, [...(rotationsByPlotId.get(rotation.plotId) ?? []), rotation]);
+  }
   const byUsage = new Map<string, { count: number; totalAreaM2: number }>();
   for (const plot of plots) {
-    const activeRotation = activeRotations.find((rotation) => rotation.plotId === plot.id);
+    // same choice of the current rotation as the plot endpoints
+    const activeRotation = findActiveRotationOccurrence(rotationsByPlotId.get(plot.id) ?? [], today);
     const usageCode = activeRotation ? (activeRotation.usage ?? activeRotation.crop.usage) : null;
     const usage = usageCode !== null ? String(usageCode) : "unknown";
     const entry = byUsage.get(usage) ?? { count: 0, totalAreaM2: 0 };
