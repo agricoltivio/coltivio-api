@@ -11,13 +11,7 @@ export type MappedCrop = CropCreateInput & {
 // Maps federal usage codes to crops, one crop per translated name (e.g. all meadow codes map to Naturwiese).
 // A crop gets a default usage code only if exactly one known code maps to it, otherwise the code is set per rotation.
 export function mapCodesToCrops(codes: number[], t: TFunction): MappedCrop[] {
-  const cropsByName: Record<string, Omit<MappedCrop, "codes"> & { codes: Set<number> }> = {
-    [t("crops.natural_meadow")]: {
-      name: t("crops.natural_meadow"),
-      category: "grass",
-      codes: new Set<number>(),
-    },
-  };
+  const cropsByName: Record<string, Omit<MappedCrop, "codes"> & { codes: Set<number> }> = {};
   for (const code of codes) {
     const isDefined = usageCodes.includes(code);
     // @ts-ignore

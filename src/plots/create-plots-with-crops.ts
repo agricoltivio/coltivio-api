@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { TFunction } from "i18next";
 import { mapCodesToCrops, UNKNOWN_CROP_CODE } from "../crops/codeToCropsMapper";
 import { Transaction } from "../db/db";
@@ -48,6 +48,20 @@ export async function createPlotsWithCrops(
   // a crop with this default usage code wins over a crop with the same name
   for (const crop of farmCrops) {
     if (crop.usage !== null) cropByCode.set(crop.usage, crop);
+  }
+  // next, a crop the farm already grows with this code on a rotation (e.g. a renamed Naturwiese, or one named in
+  // another language), so the name lookup below doesn't create a duplicate. The most used crop per code wins.
+  const rotationCodes = await tx
+    .select({ cropId: cropRotations.cropId, usage: cropRotations.usage, rotationCount: count() })
+    .from(cropRotations)
+    .where(and(eq(cropRotations.farmId, farmId), isNotNull(cropRotations.usage)))
+    .groupBy(cropRotations.cropId, cropRotations.usage)
+    .orderBy(desc(count()));
+  for (const rotationCode of rotationCodes) {
+    const crop = farmCrops.find((farmCrop) => farmCrop.id === rotationCode.cropId);
+    if (rotationCode.usage !== null && crop && !cropByCode.has(rotationCode.usage)) {
+      cropByCode.set(rotationCode.usage, crop);
+    }
   }
 
   const codes = inputs.map((input) => input.usage ?? UNKNOWN_CROP_CODE);

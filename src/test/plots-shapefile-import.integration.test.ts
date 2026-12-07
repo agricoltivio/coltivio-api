@@ -498,6 +498,40 @@ describe("Plot shapefile import — preview + commit", () => {
     expect(await db.$count(schema.cropRotations)).toBe(8);
   });
 
+  it("reuses a renamed crop the farm already grows with the code instead of matching by name", async () => {
+    const { jwt, farmId } = await createUserWithFarm();
+    const first = await previewSample(jwt);
+    expect((await commit(jwt, { rows: first.rows.map(toCommitRow) })).status).toBe(200);
+
+    // Naturwiese carries 613 only on its rotation (no default), the user renames it
+    const db = getAdminDb();
+    const [naturwiese] = await db
+      .select()
+      .from(schema.crops)
+      .where(sql`${schema.crops.farmId} = ${farmId} and ${schema.crops.name} = 'Naturwiese'`);
+    const renameRes = await request("PATCH", `/v1/crops/byId/${naturwiese.id}`, { name: "Wiese Hinterhof" }, jwt);
+    expect(renameRes.status).toBe(200);
+
+    // a second import with 613 reuses the renamed crop, no new Naturwiese
+    const second = await previewSample(jwt, ORIGIN_X + 5000, ORIGIN_Y);
+    expect((await commit(jwt, { rows: second.rows.map(toCommitRow) })).status).toBe(200);
+    const cropsAfter = await db
+      .select()
+      .from(schema.crops)
+      .where(sql`${schema.crops.farmId} = ${farmId}`);
+    expect(cropsAfter.map((crop) => crop.name).sort()).toEqual([
+      "Kunstwiese",
+      "Wald",
+      "Wiese Hinterhof",
+      "Winterweizen",
+    ]);
+    const meadowRotations = await db
+      .select({ usage: schema.cropRotations.usage })
+      .from(schema.cropRotations)
+      .where(sql`${schema.cropRotations.cropId} = ${naturwiese.id}`);
+    expect(meadowRotations.map((rotation) => rotation.usage)).toEqual([613, 613]);
+  });
+
   it("preview flags rows that overlap existing plots and commit rejects them", async () => {
     const { jwt } = await createUserWithFarm();
     const { rows } = await previewSample(jwt);

@@ -105,18 +105,12 @@ export function farmsApi(rlsDb: RlsDb, t: TFunction) {
         // assign user to farm as owner
         await tx.insert(tables.farmMembers).values({ farmId: createdFarm.id, userId, role: "owner" });
 
-        if (!farm.federalId) {
-          await tx
-            .insert(tables.crops)
-            .values([
-              {
-                farmId: createdFarm.id,
-                name: t("crops.natural_meadow"),
-                category: "grass",
-              },
-            ])
-            .returning();
-        }
+        // every farm starts with Naturwiese, the import of federal plots reuses it for the meadow codes
+        await tx.insert(tables.crops).values({
+          farmId: createdFarm.id,
+          name: t("crops.natural_meadow"),
+          category: "grass",
+        });
 
         if (farm.federalId) {
           // geometry plus usage identifies a plot, the federal table has no stable id. The same area can carry
