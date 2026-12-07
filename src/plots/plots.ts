@@ -7,6 +7,7 @@ import { RlsDb, Transaction } from "../db/db";
 import { CodedError } from "../errors";
 import {
   cropProtectionApplications,
+  cropRotationYearlyRecurrences,
   cropRotations,
   farmIdColumnValue,
   fertilizerApplications,
@@ -34,13 +35,20 @@ export type SplitPlotInput = {
   size: number;
 };
 
-export type PlotCreateInput = Omit<typeof plots.$inferInsert, "id" | "farmId" | "geometry" | "archivedAt"> & {
+export type PlotCreateInput = Omit<
+  typeof plots.$inferInsert,
+  "id" | "farmId" | "geometry" | "archivedAt" | "legacyUsage"
+> & {
   geometry: MultiPolygon;
+  // Ignored, still sent by older app versions. The usage code is derived from the active crop rotation.
+  usage?: number;
 };
 export type PlotUpdateInput = Partial<Omit<PlotCreateInput, "archivedAt">> & { archived?: boolean };
-export type Plot = Omit<typeof plots.$inferSelect, "geometry"> & {
+export type Plot = Omit<typeof plots.$inferSelect, "geometry" | "legacyUsage"> & {
   geometry: MultiPolygon;
   currentCropRotation: CropRotation | null;
+  // derived from the active crop rotation: the rotation's usage code, else the crop's default
+  usage: number | null;
 };
 export type ShapefileImportCompleteness = "full" | "partial" | "geometries_only";
 export type ShapefileImportPreviewRow = Omit<ShapefilePlotFields, "size" | "usedDefaults"> & {
@@ -130,7 +138,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
     async createPlots(plotInputs: PlotCreateInput[]): Promise<string[]> {
       return rlsDb.rls(async (tx) => {
         const createdPlotIds: string[] = [];
-        for (const plotInput of plotInputs) {
+        for (const { usage: _ignoredUsage, ...plotInput } of plotInputs) {
           const [plot] = await tx
             .insert(plots)
             .values({
@@ -365,15 +373,17 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
           },
         });
         if (plot) {
-          const { cropRotations, ...rest } = plot;
+          const { cropRotations, legacyUsage: _legacyUsage, ...rest } = plot;
           const [currentRotation] = cropRotations;
+          const currentCropRotation = currentRotation
+            ? (expandRecurrence(currentRotation, today, today).find(
+                (rotation) => rotation.fromDate <= today && rotation.toDate >= today
+              ) ?? null)
+            : null;
           return {
             ...rest,
-            currentCropRotation: currentRotation
-              ? (expandRecurrence(currentRotation, today, today).find(
-                  (rotation) => rotation.fromDate <= today && rotation.toDate >= today
-                ) ?? null)
-              : null,
+            currentCropRotation,
+            usage: currentCropRotation ? (currentCropRotation.usage ?? currentCropRotation.crop.usage) : null,
           };
         }
       });
@@ -384,7 +394,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
         const today = new Date();
         const plots = await tx.query.plots.findMany({
           where: includeArchived ? { farmId } : { farmId, archivedAt: { isNull: true } },
-          orderBy: (plots, { asc }) => [asc(plots.name), asc(plots.localId), asc(plots.usage)],
+          orderBy: (plots, { asc }) => [asc(plots.name), asc(plots.localId)],
           with: {
             cropRotations: {
               orderBy: { fromDate: "desc" },
@@ -409,19 +419,24 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
             geometry: (t) => sql<MultiPolygon>`ST_AsGeoJSON(${t.geometry})::json`.as("geometry"),
           },
         });
-        return plots.map(({ cropRotations, ...plot }) => ({
-          ...plot,
-          currentCropRotation: cropRotations[0]
+        return plots.map(({ cropRotations, legacyUsage: _legacyUsage, ...plot }) => {
+          const currentCropRotation = cropRotations[0]
             ? (expandRecurrence(cropRotations[0], today, today).find(
                 (rotation) => rotation.fromDate <= today && rotation.toDate >= today
               ) ?? null)
-            : null,
-        }));
+            : null;
+          return {
+            ...plot,
+            currentCropRotation,
+            usage: currentCropRotation ? (currentCropRotation.usage ?? currentCropRotation.crop.usage) : null,
+          };
+        });
       });
     },
 
     async updatePlot(id: string, data: PlotUpdateInput): Promise<Plot> {
-      const { archived, ...plotData } = data;
+      // usage is ignored (older app versions still send it), it's derived from the active crop rotation
+      const { archived, usage: _ignoredUsage, ...plotData } = data;
       const result = await rlsDb.rls(async (tx) => {
         const [plot] = await tx
           .update(plots)
@@ -486,7 +501,6 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
               ...farmIdColumnValue,
               name: subPlot.name,
               size: subPlot.size,
-              usage: originalPlot.usage,
               cuttingDate: originalPlot.cuttingDate,
               localId: originalPlot.localId,
               geometry,
@@ -496,6 +510,52 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
             throw new CodedError("invalid_geometry", "Sub-plot geometry has no area");
           }
           ids.push(created.id);
+        }
+
+        // The sub-plots keep growing what the original plot grows (and so keep its usage code): each gets a copy
+        // of the crop rotation covering today, starting at the current occurrence and keeping the recurrence.
+        // With delete_and_migrate the target sub-plot receives the original rotations instead.
+        const today = new Date();
+        const originalRotations = await tx.query.cropRotations.findMany({
+          where: { plotId },
+          orderBy: { fromDate: "desc" },
+          with: { recurrence: true, crop: { with: { family: true } } },
+        });
+        const activeOccurrence = originalRotations
+          .map(
+            (rotation) =>
+              expandRecurrence(rotation, today, today).find(
+                (occurrence) => occurrence.fromDate <= today && occurrence.toDate >= today
+              ) ?? null
+          )
+          .find((occurrence) => occurrence !== null);
+        if (activeOccurrence) {
+          const receivingIds =
+            options.strategy === "delete_and_migrate"
+              ? ids.filter((_, index) => index !== options.migrateToIndex)
+              : ids;
+          for (const subPlotId of receivingIds) {
+            const [copiedRotation] = await tx
+              .insert(cropRotations)
+              .values({
+                ...farmIdColumnValue,
+                plotId: subPlotId,
+                cropId: activeOccurrence.cropId,
+                sowingDate: activeOccurrence.sowingDate,
+                fromDate: activeOccurrence.fromDate,
+                toDate: activeOccurrence.toDate,
+                usage: activeOccurrence.usage,
+              })
+              .returning({ id: cropRotations.id });
+            if (activeOccurrence.recurrence) {
+              await tx.insert(cropRotationYearlyRecurrences).values({
+                ...farmIdColumnValue,
+                cropRotationId: copiedRotation.id,
+                interval: activeOccurrence.recurrence.interval,
+                until: activeOccurrence.recurrence.until,
+              });
+            }
+          }
         }
 
         if (options.strategy === "keep_reference") {
@@ -546,6 +606,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
       plotData: {
         name: string;
         localId?: string;
+        // ignored, the usage code is derived from the active crop rotation
         usage?: number;
         additionalUsages?: string;
         cuttingDate?: Date | null;
@@ -569,7 +630,6 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
             ...farmIdColumnValue,
             name: plotData.name,
             localId: plotData.localId,
-            usage: plotData.usage,
             cuttingDate: plotData.cuttingDate,
             size: areaSquareMeters(collectedGeometry),
             geometry: collectedGeometry,

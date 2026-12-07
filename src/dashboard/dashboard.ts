@@ -99,6 +99,30 @@ export function computeActiveCropRotations(
   });
 }
 
+// Groups plots by their usage code, derived from the crop rotation covering today (the rotation's usage code,
+// else the crop's default). Plots without an active rotation or code count as "unknown".
+export function computePlotsByUsage(
+  plots: { id: string; size: number }[],
+  rotations: CropRotationWithCropAndRecurrence[]
+): { usage: string; count: number; totalAreaM2: number }[] {
+  const today = new Date();
+  // latest start first, like the current crop rotation of the plot endpoints
+  const activeRotations = rotations
+    .filter((rotation) => expandRecurrence(rotation, today, today).length > 0)
+    .sort((a, b) => b.fromDate.getTime() - a.fromDate.getTime());
+  const byUsage = new Map<string, { count: number; totalAreaM2: number }>();
+  for (const plot of plots) {
+    const activeRotation = activeRotations.find((rotation) => rotation.plotId === plot.id);
+    const usageCode = activeRotation ? (activeRotation.usage ?? activeRotation.crop.usage) : null;
+    const usage = usageCode !== null ? String(usageCode) : "unknown";
+    const entry = byUsage.get(usage) ?? { count: 0, totalAreaM2: 0 };
+    entry.count++;
+    entry.totalAreaM2 += plot.size;
+    byUsage.set(usage, entry);
+  }
+  return Array.from(byUsage.entries()).map(([usage, entry]) => ({ usage, ...entry }));
+}
+
 // Keyed lookup for conservation method translations — "none" maps to null to signal omission
 const CONSERVATION_METHOD_LABELS: Record<
   (typeof tables.conservationMethod.enumValues)[number],
@@ -143,7 +167,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
           fertAppsByPlot,
           cropProtAppsByProduct,
           cropProtAppsByPlot,
-          plotsByUsage,
+          farmPlots,
           activeCropRotations,
         ] = await Promise.all([
           // Animals grouped by type
@@ -305,16 +329,11 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             )
             .groupBy(tables.plots.id, tables.plots.name),
 
-          // Plots grouped by usage with total area
+          // Plots, grouped by their derived usage code in memory
           tx
-            .select({
-              usage: tables.plots.usage,
-              count: count(),
-              totalAreaM2: sql<number>`COALESCE(SUM(${tables.plots.size}), 0)`,
-            })
+            .select({ id: tables.plots.id, size: tables.plots.size })
             .from(tables.plots)
-            .where(eq(tables.plots.farmId, farmId))
-            .groupBy(tables.plots.usage),
+            .where(eq(tables.plots.farmId, farmId)),
 
           // All rotations with recurrences — active ones are determined in-memory
           // via expandRecurrence, since recurrences cycle the original fromDate/toDate
@@ -333,8 +352,9 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
         const totalKilos = harvestsByCrop.reduce((sum, row) => sum + Number(row.totalKilos), 0);
         const totalFertCount = fertAppsByPlot.reduce((sum, row) => sum + row.count, 0);
         const totalCropProtCount = cropProtAppsByPlot.reduce((sum, row) => sum + row.count, 0);
-        const totalPlots = plotsByUsage.reduce((sum, row) => sum + row.count, 0);
-        const totalAreaM2 = plotsByUsage.reduce((sum, row) => sum + Number(row.totalAreaM2), 0);
+        const plotsByUsage = computePlotsByUsage(farmPlots, activeCropRotations);
+        const totalPlots = farmPlots.length;
+        const totalAreaM2 = farmPlots.reduce((sum, plot) => sum + plot.size, 0);
 
         return {
           animals: {
@@ -388,11 +408,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
           plots: {
             total: totalPlots,
             totalAreaM2,
-            byUsage: plotsByUsage.map((r) => ({
-              usage: r.usage != null ? String(r.usage) : "unknown",
-              count: r.count,
-              totalAreaM2: Number(r.totalAreaM2),
-            })),
+            byUsage: plotsByUsage,
           },
           cropRotations: {
             active: computeActiveCropRotations(activeCropRotations),

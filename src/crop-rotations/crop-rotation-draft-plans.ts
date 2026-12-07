@@ -30,6 +30,7 @@ type RotationInput = {
   toDate: Date;
   recurrenceInterval?: number;
   recurrenceUntil?: Date;
+  usage?: number;
 };
 
 type PlotInput = {
@@ -61,6 +62,7 @@ function mapEntryToRotation(entry: DraftPlanEntry): CropRotationWithRecurrenceRe
     sowingDate: entry.sowingDate,
     fromDate: entry.fromDate,
     toDate: entry.toDate,
+    usage: entry.usage,
     crop: entry.crop,
     recurrence:
       entry.recurrenceInterval != null
@@ -100,6 +102,7 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
                 toDate: r.toDate,
                 recurrenceInterval: r.recurrenceInterval ?? null,
                 recurrenceUntil: r.recurrenceUntil ?? null,
+                usage: r.usage ?? null,
               }))
             );
           }
@@ -161,6 +164,7 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
                   toDate: r.toDate,
                   recurrenceInterval: r.recurrenceInterval ?? null,
                   recurrenceUntil: r.recurrenceUntil ?? null,
+                  usage: r.usage ?? null,
                 }))
               );
             }
@@ -194,6 +198,7 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
             sowingDate: r.sowingDate ?? undefined,
             fromDate: r.fromDate,
             toDate: r.toDate,
+            usage: r.usage ?? undefined,
             recurrence:
               r.recurrence != null
                 ? { interval: r.recurrence.interval, until: r.recurrence.until ?? undefined }

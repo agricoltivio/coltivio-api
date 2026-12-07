@@ -1,0 +1,272 @@
+import { describe, it, expect, beforeEach } from "@jest/globals";
+
+import { cleanDb, request } from "./helpers";
+import { createUserWithFarm, createCrop, createCropRotation, createPlot } from "./test-utils";
+
+type PlotResponse = { id: string; usage: number | null; currentCropRotation: { id: string } | null };
+
+const year = new Date().getFullYear();
+const thisYear = { fromDate: `${year}-01-01`, toDate: `${year}-12-31` };
+
+async function getPlot(jwt: string, plotId: string): Promise<PlotResponse> {
+  const res = await request("GET", `/v1/plots/byId/${plotId}`, undefined, jwt);
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { data: PlotResponse }).data;
+}
+
+describe("Crop usage code", () => {
+  beforeEach(cleanDb);
+
+  it("creates, updates and clears the usage code of a crop", async () => {
+    const { jwt } = await createUserWithFarm();
+    const crop = await createCrop(jwt, { name: "Winterweizen", category: "grain", usage: 513 });
+    expect(crop.usage).toBe(513);
+
+    const updateRes = await request("PATCH", `/v1/crops/byId/${crop.id}`, { usage: 514 }, jwt);
+    expect(updateRes.status).toBe(200);
+    expect(((await updateRes.json()) as { data: { usage: number | null } }).data.usage).toBe(514);
+
+    const clearRes = await request("PATCH", `/v1/crops/byId/${crop.id}`, { usage: null }, jwt);
+    expect(clearRes.status).toBe(200);
+    expect(((await clearRes.json()) as { data: { usage: number | null } }).data.usage).toBeNull();
+
+    // a crop without a usage code
+    const noCode = await createCrop(jwt, { name: "Mischkultur" });
+    expect(noCode.usage).toBeNull();
+  });
+
+  it("still accepts the old usageCodes field and ignores it", async () => {
+    const { jwt } = await createUserWithFarm();
+    const crop = await createCrop(jwt, { name: "Kunstwiese", category: "grass", usageCodes: [601] });
+    expect(crop.usage).toBeNull();
+    expect(crop).not.toHaveProperty("usageCodes");
+  });
+});
+
+describe("Plot usage code derived from the active crop rotation", () => {
+  beforeEach(cleanDb);
+
+  it("has no usage code without a crop rotation", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    expect(plot.usage).toBeNull();
+  });
+
+  it("uses the crop's default usage code, a rotation override wins", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
+    const rotation = await createCropRotation(jwt, plot.id, crop.id, thisYear);
+    expect(rotation.usage).toBeNull();
+    expect((await getPlot(jwt, plot.id)).usage).toBe(611);
+
+    // the rotation overrides the crop default
+    const overrideRes = await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { usage: 613 }, jwt);
+    expect(overrideRes.status).toBe(200);
+    expect(((await overrideRes.json()) as { data: { usage: number | null } }).data.usage).toBe(613);
+    expect((await getPlot(jwt, plot.id)).usage).toBe(613);
+
+    // the list returns the same derived value
+    const listRes = await request("GET", "/v1/plots", undefined, jwt);
+    const list = ((await listRes.json()) as { data: { result: PlotResponse[] } }).data.result;
+    expect(list.find((entry) => entry.id === plot.id)!.usage).toBe(613);
+
+    // removing the override falls back to the crop default
+    await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { usage: null }, jwt);
+    expect((await getPlot(jwt, plot.id)).usage).toBe(611);
+  });
+
+  it("has no usage code when the active crop has none", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt, { name: "Mischkultur" });
+    await createCropRotation(jwt, plot.id, crop.id, thisYear);
+    const result = await getPlot(jwt, plot.id);
+    expect(result.currentCropRotation).not.toBeNull();
+    expect(result.usage).toBeNull();
+  });
+
+  it("ignores rotations that don't cover today", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const pastCrop = await createCrop(jwt, { name: "Winterweizen", category: "grain", usage: 513 });
+    await createCropRotation(jwt, plot.id, pastCrop.id, {
+      fromDate: `${year - 2}-03-01`,
+      toDate: `${year - 2}-08-31`,
+    });
+    expect((await getPlot(jwt, plot.id)).usage).toBeNull();
+  });
+
+  it("follows yearly recurrences", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const recurringCrop = await createCrop(jwt, { name: "Kunstwiese", category: "grass", usage: 601 });
+    // a yearly recurring rotation that started three years ago covers today
+    await createCropRotation(jwt, plot.id, recurringCrop.id, {
+      fromDate: `${year - 3}-01-01`,
+      toDate: `${year - 3}-12-31`,
+      recurrence: { interval: 1 },
+      usage: 602,
+    });
+    expect((await getPlot(jwt, plot.id)).usage).toBe(602);
+  });
+
+  it("accepts and ignores a usage code sent on plot create and update", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt, { usage: 613 });
+    expect(plot.usage).toBeNull();
+
+    const updateRes = await request("PATCH", `/v1/plots/byId/${plot.id}`, { usage: 611, name: "Renamed" }, jwt);
+    expect(updateRes.status).toBe(200);
+    const updated = ((await updateRes.json()) as { data: PlotResponse & { name: string } }).data;
+    expect(updated.name).toBe("Renamed");
+    expect(updated.usage).toBeNull();
+  });
+
+  it("groups the dashboard plots by the derived usage code", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
+
+    const dashboardBefore = await request("GET", "/v1/farm/dashboard", undefined, jwt);
+    const before = ((await dashboardBefore.json()) as { data: { plots: { byUsage: { usage: string }[] } } }).data;
+    expect(before.plots.byUsage.map((entry) => entry.usage)).toEqual(["unknown"]);
+
+    await createCropRotation(jwt, plot.id, crop.id, thisYear);
+    const dashboardRes = await request("GET", "/v1/farm/dashboard", undefined, jwt);
+    expect(dashboardRes.status).toBe(200);
+    const dashboard = (
+      (await dashboardRes.json()) as {
+        data: { plots: { total: number; byUsage: { usage: string; count: number; totalAreaM2: number }[] } };
+      }
+    ).data;
+    expect(dashboard.plots.total).toBe(1);
+    expect(dashboard.plots.byUsage).toEqual([{ usage: "611", count: 1, totalAreaM2: plot.size }]);
+  });
+});
+
+function squareGeometry(west: number) {
+  return {
+    type: "MultiPolygon" as const,
+    coordinates: [
+      [
+        [
+          [west, 47.0],
+          [west + 0.05, 47.0],
+          [west + 0.05, 47.1],
+          [west, 47.1],
+          [west, 47.0],
+        ],
+      ],
+    ],
+  };
+}
+
+describe("Splitting a plot keeps the usage code", () => {
+  beforeEach(cleanDb);
+
+  async function splitWithActiveRotation(strategyOptions: object) {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt, { name: "Original", size: 10000 });
+    const crop = await createCrop(jwt, { name: "Naturwiese", category: "grass" });
+    // yearly recurring rotation that started two years ago, with a usage override
+    await createCropRotation(jwt, plot.id, crop.id, {
+      fromDate: `${year - 2}-01-01`,
+      toDate: `${year - 2}-12-31`,
+      recurrence: { interval: 1 },
+      usage: 611,
+    });
+    const res = await request(
+      "POST",
+      `/v1/plots/byId/${plot.id}/split`,
+      {
+        ...strategyOptions,
+        subPlots: [
+          { geometry: squareGeometry(8.0), name: "Split A", size: 5000 },
+          { geometry: squareGeometry(8.05), name: "Split B", size: 5000 },
+        ],
+      },
+      jwt
+    );
+    expect(res.status).toBe(200);
+    const subPlots = ((await res.json()) as { data: { result: PlotResponse[] } }).data.result;
+    return { jwt, plot, crop, subPlots };
+  }
+
+  it("copies the active rotation to every sub-plot with keep_reference", async () => {
+    const { jwt, plot, crop, subPlots } = await splitWithActiveRotation({ strategy: "keep_reference" });
+    expect(subPlots.map((subPlot) => subPlot.usage)).toEqual([611, 611]);
+
+    // the copy starts at the current occurrence and keeps the recurrence
+    const rotationsRes = await request(
+      "GET",
+      `/v1/plots/byId/${subPlots[0].id}/cropRotations?fromDate=${year - 3}-01-01&toDate=${year}-12-31`,
+      undefined,
+      jwt
+    );
+    expect(rotationsRes.status).toBe(200);
+    const rotations = (
+      (await rotationsRes.json()) as {
+        data: { result: { cropId: string; fromDate: string; usage: number | null; recurrence: unknown }[] };
+      }
+    ).data.result;
+    expect(rotations).toHaveLength(1);
+    expect(rotations[0]).toMatchObject({ cropId: crop.id, usage: 611, recurrence: { interval: 1 } });
+    expect(rotations[0].fromDate.slice(0, 10)).toBe(`${year}-01-01`);
+
+    // the reference plot keeps its own rotation
+    expect((await getPlot(jwt, plot.id)).usage).toBe(611);
+  });
+
+  it("copies the active rotation to the other sub-plots with delete_and_migrate", async () => {
+    const { subPlots } = await splitWithActiveRotation({ strategy: "delete_and_migrate", migrateToIndex: 0 });
+    // sub-plot A got the migrated rotation, B a copy
+    expect(subPlots.map((subPlot) => subPlot.usage)).toEqual([611, 611]);
+  });
+
+  it("copies nothing without an active rotation", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt, { name: "Original", size: 10000 });
+    const res = await request(
+      "POST",
+      `/v1/plots/byId/${plot.id}/split`,
+      {
+        strategy: "keep_reference",
+        subPlots: [
+          { geometry: squareGeometry(8.0), name: "Split A", size: 5000 },
+          { geometry: squareGeometry(8.05), name: "Split B", size: 5000 },
+        ],
+      },
+      jwt
+    );
+    expect(res.status).toBe(200);
+    const subPlots = ((await res.json()) as { data: { result: PlotResponse[] } }).data.result;
+    expect(subPlots.map((subPlot) => subPlot.currentCropRotation)).toEqual([null, null]);
+  });
+});
+
+describe("Draft plans carry the usage code", () => {
+  beforeEach(cleanDb);
+
+  it("stores the usage code on draft entries and applies it to the rotations", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt, { name: "Naturwiese", category: "grass" });
+
+    const createRes = await request(
+      "POST",
+      "/v1/cropRotations/draftPlans",
+      { name: "Plan", plots: [{ plotId: plot.id, rotations: [{ cropId: crop.id, ...thisYear, usage: 612 }] }] },
+      jwt
+    );
+    expect(createRes.status).toBe(200);
+    const plan = (
+      (await createRes.json()) as { data: { id: string; plots: { rotations: { usage: number | null }[] }[] } }
+    ).data;
+    expect(plan.plots[0].rotations[0].usage).toBe(612);
+
+    const applyRes = await request("POST", `/v1/cropRotations/draftPlans/byId/${plan.id}/apply`, undefined, jwt);
+    expect(applyRes.status).toBe(200);
+    expect((await getPlot(jwt, plot.id)).usage).toBe(612);
+  });
+});

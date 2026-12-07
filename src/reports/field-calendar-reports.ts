@@ -210,6 +210,15 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
           return results;
         };
 
+        // Usage code of a plot on a date: the usage code of the crop rotation covering that date (latest start
+        // first), else its crop's default usage code
+        const usageOnDate = (plot: (typeof plots)[0], date: Date): number | null => {
+          const coveringRotation = [...plot.cropRotations]
+            .reverse()
+            .find((rotation) => expandCropRotation(rotation, date, date, plot.archivedAt).length > 0);
+          return coveringRotation ? (coveringRotation.usage ?? coveringRotation.crop.usage) : null;
+        };
+
         // Write rotation bars for one plot's rotations on a single sheet row.
         // Fills each month cell individually (no merging) so column borders remain visible.
         // Dark bottom border separates rows; light gray right border separates columns.
@@ -284,7 +293,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.sowings.forEach((sowing) => {
                 sowingRows.push([
                   plot.name,
-                  plot.usage ?? "",
+                  usageOnDate(plot, sowing.date) ?? "",
                   sowing.date.toLocaleDateString(locale),
                   (sowing.size / 100).toFixed(2),
                   sowing.crop.name,
@@ -300,7 +309,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.tillages.forEach((tillage) => {
                 tillageRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, tillage.date) ?? "",
                   tillage.date.toLocaleDateString(locale),
                   (tillage.size / 100).toFixed(2),
                   tillage.reason ? t(`tillages.reasons.${tillage.reason}`) : "",
@@ -313,7 +322,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.fertilizerApplications.forEach((application) => {
                 fertilizerApplicationRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, application.date) ?? "",
                   application.date.toLocaleDateString(locale),
                   (application.size / 100).toFixed(2),
                   application.fertilizer.name,
@@ -331,7 +340,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.cropProtectionApplications.forEach((application) => {
                 cropProtectionApplicationRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, application.dateTime) ?? "",
                   application.dateTime.toLocaleDateString(locale, {
                     hour: "2-digit",
                     minute: "2-digit",
@@ -352,7 +361,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.harvests.forEach((harvest) => {
                 harvestRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, harvest.date) ?? "",
                   harvest.date.toLocaleDateString(locale),
                   (harvest.size / 100).toFixed(2),
                   harvest.crop.name,
@@ -568,7 +577,9 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               continue;
             }
 
-            const { name, size, usage } = plot;
+            const { name, size } = plot;
+            // usage code at the end of the report period (or on the archive date)
+            const usage = usageOnDate(plot, plot.archivedAt && plot.archivedAt < toDate ? plot.archivedAt : toDate);
 
             // Plot banner
             sheet.mergeCells(`A${rowIndex}:H${rowIndex}`);

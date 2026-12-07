@@ -21,7 +21,8 @@ export const cropSchema = z.object({
   category: cropCategorySchema,
   familyId: z.string().nullable(),
   variety: z.string().nullable(),
-  usageCodes: z.array(z.number()),
+  // default federal usage code, a crop rotation can override it
+  usage: z.number().nullable(),
   waitingTimeInYears: z.number().nullable(),
   additionalNotes: z.string().nullable(),
   family: cropFamilySchema.nullable(),
@@ -31,13 +32,14 @@ const createCropSchema = z.object({
   name: z.string(),
   category: cropCategorySchema,
   variety: z.string().optional(),
-  usageCodes: z.array(z.number()).default([]),
+  usage: z.number().optional(),
   waitingTimeInYears: z.number().optional(),
   familyId: z.string().optional(),
   additionalNotes: z.string().optional(),
 });
 
 const updateCropSchema = createCropSchema.partial().extend({
+  usage: z.number().optional().nullable(),
   waitingTimeInYears: z.number().optional().nullable(),
   familyId: z.string().optional().nullable(),
 });

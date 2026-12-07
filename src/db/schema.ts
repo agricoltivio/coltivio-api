@@ -480,6 +480,8 @@ export const cropRotations = pgTable.withRLS(
     sowingDate: date({ mode: "date" }),
     fromDate: date({ mode: "date" }).notNull(),
     toDate: date({ mode: "date" }).notNull(),
+    // Federal usage code for this rotation, overrides the crop's default usage code
+    usage: integer(),
   },
   (table) => [
     // Target of composite FKs that keep references within the same farm
@@ -624,6 +626,8 @@ export const cropRotationDraftPlanEntries = pgTable.withRLS(
     toDate: date({ mode: "date" }).notNull(),
     recurrenceInterval: integer(),
     recurrenceUntil: date({ mode: "date" }),
+    // Federal usage code overriding the crop's default usage code, like crop_rotations.usage
+    usage: integer(),
   },
   (table) => [
     // Only a crop_rotation_draft_plan_plots row of the same farm
@@ -853,7 +857,9 @@ export const plots = pgTable.withRLS(
       }),
     name: text().notNull(),
     localId: text(), // parcel number
-    usage: integer(),
+    // Deprecated: no longer read or written. A plot's usage code is derived from its active crop rotation
+    // (rotation usage, else crop usage). Kept until the migrated data is verified, then dropped.
+    legacyUsage: integer("usage"),
     cuttingDate: date({ mode: "date" }),
     geometry: polygon().notNull(),
     size: integer().notNull(),
@@ -952,7 +958,8 @@ export const crops = pgTable.withRLS(
     familyId: uuid(),
     variety: text(),
     waitingTimeInYears: integer(),
-    usageCodes: integer().array().notNull().default([]),
+    // Default federal usage code of the crop, a crop rotation can override it
+    usage: integer(),
     additionalNotes: text(),
   },
   (table) => [

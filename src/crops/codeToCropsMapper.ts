@@ -3,12 +3,19 @@ import { CropCreateInput } from "./crops";
 
 export const UNKNOWN_CROP_CODE = -1;
 
-export function mapCodesToCrops(codes: number[], t: TFunction): CropCreateInput[] {
-  const cropsByName: Record<string, Omit<CropCreateInput, "usageCodes"> & { usageCodes: Set<number> }> = {
+export type MappedCrop = CropCreateInput & {
+  // usage codes of the input that map to this crop
+  codes: number[];
+};
+
+// Maps federal usage codes to crops, one crop per translated name (e.g. all meadow codes map to Naturwiese).
+// A crop gets a default usage code only if exactly one known code maps to it, otherwise the code is set per rotation.
+export function mapCodesToCrops(codes: number[], t: TFunction): MappedCrop[] {
+  const cropsByName: Record<string, Omit<MappedCrop, "codes"> & { codes: Set<number> }> = {
     [t("crops.natural_meadow")]: {
       name: t("crops.natural_meadow"),
       category: "grass",
-      usageCodes: new Set<number>(),
+      codes: new Set<number>(),
     },
   };
   for (const code of codes) {
@@ -19,16 +26,21 @@ export function mapCodesToCrops(codes: number[], t: TFunction): CropCreateInput[
       cropsByName[name] = {
         name,
         category: mapCodeToCategory(code),
-        usageCodes: new Set([code]),
+        codes: new Set([code]),
       };
     } else {
-      cropsByName[name].usageCodes!.add(code);
+      cropsByName[name].codes.add(code);
     }
   }
-  return Object.values(cropsByName).map((crop) => ({
-    ...crop,
-    usageCodes: Array.from<number>(crop.usageCodes),
-  }));
+  return Object.values(cropsByName).map((crop) => {
+    const mappedCodes = Array.from<number>(crop.codes);
+    const [singleCode] = mappedCodes;
+    return {
+      ...crop,
+      codes: mappedCodes,
+      usage: mappedCodes.length === 1 && isKnownUsageCode(singleCode) ? singleCode : null,
+    };
+  });
 }
 
 function mapCodeToCategory(code: number): CropCreateInput["category"] {

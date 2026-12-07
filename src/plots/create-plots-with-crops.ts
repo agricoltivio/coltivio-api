@@ -15,8 +15,9 @@ export type PlotWithCropInput = {
   geometry: MultiPolygon;
 };
 
-// Creates plots the way farm creation does: one crop per usage code (reusing the farm's existing crops)
-// and a current-year crop rotation with yearly recurrence per plot. Shared by createFarm and the import.
+// Creates plots the way farm creation does: a crop per usage code (reusing the farm's existing crops) and a
+// current-year crop rotation with yearly recurrence per plot. The plot's usage code is derived from that rotation:
+// it is stored on the rotation whenever the crop's default usage code differs. Shared by createFarm and the import.
 export async function createPlotsWithCrops(
   tx: Transaction,
   farmId: string,
@@ -32,44 +33,39 @@ export async function createPlotsWithCrops(
         farmId,
         name: input.name,
         localId: input.localId,
-        usage: input.usage,
         cuttingDate: input.cuttingDate,
         size: input.size,
         geometry: repairedMultiPolygon(sql`ST_GeomFromGeoJSON(${JSON.stringify(input.geometry)})`),
       }))
     )
-    .returning({ id: plots.id, usage: plots.usage });
+    .returning({ id: plots.id });
 
   const farmCrops = await tx
-    .select({ id: crops.id, name: crops.name, usageCodes: crops.usageCodes })
+    .select({ id: crops.id, name: crops.name, usage: crops.usage })
     .from(crops)
     .where(eq(crops.farmId, farmId));
-  const cropIdByCode = new Map<number, string>();
+  const cropByCode = new Map<number, { id: string; usage: number | null }>();
+  // a crop with this default usage code wins over a crop with the same name
   for (const crop of farmCrops) {
-    for (const code of crop.usageCodes) cropIdByCode.set(code, crop.id);
+    if (crop.usage !== null) cropByCode.set(crop.usage, crop);
   }
 
-  const codes = createdPlots.map((plot) => plot.usage ?? UNKNOWN_CROP_CODE);
-  const missingCodes = [...new Set(codes.filter((code) => !cropIdByCode.has(code)))];
+  const codes = inputs.map((input) => input.usage ?? UNKNOWN_CROP_CODE);
+  const missingCodes = [...new Set(codes.filter((code) => !cropByCode.has(code)))];
   for (const mapped of mapCodesToCrops(missingCodes, t)) {
-    const mappedCodes = mapped.usageCodes ?? [];
+    const { codes: mappedCodes, ...cropInput } = mapped;
+    // same crop name already on the farm (e.g. Naturwiese): reuse it, the rotations carry the codes
     const existing = farmCrops.find((crop) => crop.name === mapped.name);
     if (existing) {
-      // same crop name already on the farm (e.g. Naturwiese): attach the new codes instead of duplicating it
-      if (mappedCodes.length > 0) {
-        const merged = [...new Set([...existing.usageCodes, ...mappedCodes])];
-        await tx.update(crops).set({ usageCodes: merged }).where(eq(crops.id, existing.id));
-        existing.usageCodes = merged;
-      }
-      for (const code of mappedCodes) cropIdByCode.set(code, existing.id);
+      for (const code of mappedCodes) cropByCode.set(code, existing);
       continue;
     }
     const [created] = await tx
       .insert(crops)
-      .values({ ...mapped, farmId })
-      .returning({ id: crops.id, name: crops.name, usageCodes: crops.usageCodes });
+      .values({ ...cropInput, farmId })
+      .returning({ id: crops.id, name: crops.name, usage: crops.usage });
     farmCrops.push(created);
-    for (const code of mappedCodes) cropIdByCode.set(code, created.id);
+    for (const code of mappedCodes) cropByCode.set(code, created);
   }
 
   const currentYear = new Date().getFullYear();
@@ -78,13 +74,19 @@ export async function createPlotsWithCrops(
   const createdRotations = await tx
     .insert(cropRotations)
     .values(
-      createdPlots.map((plot) => ({
-        farmId,
-        cropId: cropIdByCode.get(plot.usage ?? UNKNOWN_CROP_CODE)!,
-        fromDate,
-        toDate,
-        plotId: plot.id,
-      }))
+      createdPlots.map((plot, index) => {
+        // returning() keeps the order of the inserted values
+        const usage = inputs[index].usage;
+        const crop = cropByCode.get(usage ?? UNKNOWN_CROP_CODE)!;
+        return {
+          farmId,
+          cropId: crop.id,
+          fromDate,
+          toDate,
+          plotId: plot.id,
+          usage: usage !== null && usage !== crop.usage ? usage : null,
+        };
+      })
     )
     .returning({ id: cropRotations.id });
   await tx.insert(cropRotationYearlyRecurrences).values(

@@ -44,6 +44,7 @@ export type CropRotationByPlotCreateManyInput = {
     sowingDate?: Date;
     fromDate: Date;
     toDate: Date;
+    usage?: number;
     recurrence?: CropRotationRecurrenceInput;
   }>;
 };
@@ -56,6 +57,7 @@ export type CropRotationsPlanInput = {
       sowingDate?: Date;
       fromDate: Date;
       toDate: Date;
+      usage?: number;
       recurrence?: CropRotationRecurrenceInput;
     }>;
   }>;
@@ -404,6 +406,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               toDate: plotRotation.toDate,
               cropId: plotRotation.cropId,
               sowingDate: plotRotation.sowingDate,
+              usage: plotRotation.usage,
               ...farmIdColumnValue,
             }))
           )
@@ -476,6 +479,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               toDate: plotRotation.toDate,
               cropId: input.cropId,
               sowingDate: plotRotation.sowingDate,
+              usage: plotRotation.usage,
               ...farmIdColumnValue,
             }))
           )
@@ -542,6 +546,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
                 fromDate: r.fromDate,
                 toDate: r.toDate,
                 sowingDate: r.sowingDate,
+                usage: r.usage,
                 ...farmIdColumnValue,
               }))
             )
