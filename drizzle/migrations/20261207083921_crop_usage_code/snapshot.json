@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "6806fe5f-1bcd-42c7-80e6-f23e852ba533",
+  "id": "7f429e46-0827-430d-bb68-123796d664eb",
   "prevIds": [
-    "2a4ecca9-75e2-4ce6-ada3-d7def8b64880"
+    "eebabc4d-0ab0-49c6-a901-9d044211df26"
   ],
   "ddl": [
     {
@@ -198,7 +198,11 @@
       "values": [
         "spray",
         "spread",
-        "other"
+        "other",
+        "trailing_hose",
+        "trailing_shoe",
+        "splash_plate",
+        "injection"
       ],
       "name": "fertilization_method",
       "entityType": "enums",
@@ -371,6 +375,15 @@
         "other"
       ],
       "name": "payment_method",
+      "entityType": "enums",
+      "schema": "public"
+    },
+    {
+      "values": [
+        "manual",
+        "meteoswiss"
+      ],
+      "name": "precipitation_source",
       "entityType": "enums",
       "schema": "public"
     },
@@ -954,6 +967,12 @@
     {
       "isRlsEnabled": true,
       "name": "plots",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": true,
+      "name": "precipitation_measurements",
       "entityType": "tables",
       "schema": "public"
     },
@@ -4123,6 +4142,19 @@
       "generated": null,
       "identity": null,
       "name": "location",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "farms"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "precipitation_station_abbr",
       "entityType": "columns",
       "schema": "public",
       "table": "farms"
@@ -7623,6 +7655,136 @@
       "entityType": "columns",
       "schema": "public",
       "table": "plots"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "gen_random_uuid()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "farm_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "date",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "date",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "real",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "amount_mm",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "note",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "precipitation_source",
+      "typeSchema": "public",
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "source",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "station_abbr",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "created_by",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "precipitation_measurements"
     },
     {
       "type": "uuid",
@@ -13698,6 +13860,40 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "precipitation_measurements_farm_id_farms_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "created_by"
+      ],
+      "schemaTo": "public",
+      "tableTo": "profiles",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "precipitation_measurements_created_by_profiles_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "farm_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "farms",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "products_farm_id_farms_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -15365,6 +15561,16 @@
         "id"
       ],
       "nameExplicit": false,
+      "name": "precipitation_measurements_pkey",
+      "schema": "public",
+      "table": "precipitation_measurements",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
       "name": "products_pkey",
       "schema": "public",
       "table": "products",
@@ -16062,6 +16268,18 @@
     {
       "nameExplicit": true,
       "columns": [
+        "farm_id",
+        "date"
+      ],
+      "nullsNotDistinct": false,
+      "name": "precipitation_measurements_farm_date_unique",
+      "entityType": "uniques",
+      "schema": "public",
+      "table": "precipitation_measurements"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
         "id",
         "farm_id"
       ],
@@ -16386,6 +16604,13 @@
       "entityType": "checks",
       "schema": "public",
       "table": "parasite_fec_results"
+    },
+    {
+      "value": "\"amount_mm\" >= 0",
+      "name": "precipitation_measurements_amount_non_negative",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "precipitation_measurements"
     },
     {
       "as": "PERMISSIVE",
@@ -17322,6 +17547,19 @@
       "entityType": "policies",
       "schema": "public",
       "table": "plots"
+    },
+    {
+      "as": "PERMISSIVE",
+      "for": "ALL",
+      "roles": [
+        "authenticated"
+      ],
+      "using": "\"precipitation_measurements\".\"farm_id\" = (select farm_id())",
+      "withCheck": "\"precipitation_measurements\".\"farm_id\" = (select farm_id())",
+      "name": "only farm members",
+      "entityType": "policies",
+      "schema": "public",
+      "table": "precipitation_measurements"
     },
     {
       "as": "PERMISSIVE",
