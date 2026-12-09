@@ -17,7 +17,7 @@ export type ContactWithRelations = Contact & {
       Omit<SponsorshipWithRelations, "animal"> & {
         animal: Omit<Animal, "earTag">;
       },
-      "contact" | "payments"
+      "contact" | "payments" | "paidPeriods"
     >
   >;
   orders: Order[];

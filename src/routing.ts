@@ -76,6 +76,8 @@ import {
   createSponsorshipPaymentEndpoint,
   getSponsorshipPaymentEndpoint,
   updateSponsorshipPaymentEndpoint,
+  markSponsorshipPeriodPaidEndpoint,
+  unmarkSponsorshipPeriodPaidEndpoint,
   deleteSponsorshipPaymentEndpoint,
 } from "./sponsorships/sponsorships.endpoint";
 import {
@@ -1187,6 +1189,12 @@ export const routing: Routing = {
                 patch: updateSponsorshipPaymentEndpoint,
                 delete: deleteSponsorshipPaymentEndpoint,
               },
+            },
+          },
+          paidPeriods: {
+            "": { post: markSponsorshipPeriodPaidEndpoint },
+            byId: {
+              ":paidPeriodId": { delete: unmarkSponsorshipPeriodPaidEndpoint },
             },
           },
         },

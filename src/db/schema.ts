@@ -1287,6 +1287,8 @@ export const payments = pgTable.withRLS(
     currency: text().notNull().default("CHF"),
     method: paymentMethod().notNull(),
     notes: text(),
+    // Sponsorship payments only: start of the sponsorship year the payment is for
+    periodStart: date({ mode: "date" }),
   },
   (table) => [
     // Only a contacts row of the same farm
@@ -1309,6 +1311,38 @@ export const payments = pgTable.withRLS(
       foreignColumns: [orders.id, orders.farmId],
       name: "payments_order_id_farm_fk",
     }).onDelete("set null"),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+// Sponsorship years marked as paid by hand, e.g. paid without a recorded payment
+export const sponsorshipPaidPeriods = pgTable.withRLS(
+  "sponsorship_paid_periods",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, {
+        onDelete: "cascade",
+      }),
+    sponsorshipId: uuid().notNull(),
+    periodStart: date({ mode: "date" }).notNull(),
+    notes: text(),
+    createdAt: timestamp({ mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("sponsorship_paid_periods_sponsorship_id_period_start_unique").on(table.sponsorshipId, table.periodStart),
+    // Only a sponsorships row of the same farm
+    foreignKey({
+      columns: [table.sponsorshipId, table.farmId],
+      foreignColumns: [sponsorships.id, sponsorships.farmId],
+      name: "sponsorship_paid_periods_sponsorship_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -3399,6 +3433,7 @@ const tables = {
   orderItems,
   sponsorshipPrograms,
   sponsorships,
+  sponsorshipPaidPeriods,
   payments,
   earTags,
   animals,
@@ -3882,6 +3917,19 @@ export const relations = defineRelations(tables, (r) => ({
       optional: false,
     }),
     payments: r.many.payments(),
+    paidPeriods: r.many.sponsorshipPaidPeriods(),
+  },
+  sponsorshipPaidPeriods: {
+    farm: r.one.farms({
+      from: r.sponsorshipPaidPeriods.farmId,
+      to: r.farms.id,
+      optional: false,
+    }),
+    sponsorship: r.one.sponsorships({
+      from: r.sponsorshipPaidPeriods.sponsorshipId,
+      to: r.sponsorships.id,
+      optional: false,
+    }),
   },
   payments: {
     farm: r.one.farms({

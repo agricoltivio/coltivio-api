@@ -13,4 +13,5 @@ export const paymentSchema = z.object({
   currency: z.string(),
   method: paymentMethodSchema,
   notes: z.string().nullable(),
+  periodStart: ez.dateOut().nullable(),
 });
