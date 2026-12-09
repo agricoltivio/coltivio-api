@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
-import { cleanDb, request } from "./helpers";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { cleanDb, getAdminSql, request } from "./helpers";
 import {
   createUserWithFarm,
   createContact,
@@ -421,6 +423,60 @@ describe("Sponsorships", () => {
       expect(prog.id).toBe(program.id);
       expect(prog.name).toBe("Gold");
       expect(prog.yearlyCost).toBe(500);
+    });
+  });
+
+  it("migration backfill keeps the calendar year paid status of existing payments", async () => {
+    const { jwt } = await createUserWithFarm({}, undefined);
+    const contact = await createContact(jwt);
+    const animal = await createAnimal(jwt);
+    const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
+    const juneStart = await createSponsorship(jwt, contact.id, animal.id, program.id, { startDate: "2025-06-01" });
+    const endedEarly = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+      startDate: "2025-06-01",
+      endDate: "2027-03-01",
+    });
+    const leapStart = await createSponsorship(jwt, contact.id, animal.id, program.id, { startDate: "2024-02-29" });
+
+    // Existing payments have no periodStart; the last one already has one and must stay as is
+    const paymentCases: Array<{ sponsorshipId: unknown; date: string; periodStart?: string; expected: string | null }> =
+      [
+        { sponsorshipId: juneStart.id, date: "2025-06-01", expected: "2025-06-01" },
+        { sponsorshipId: juneStart.id, date: "2026-02-10", expected: "2026-06-01" },
+        { sponsorshipId: juneStart.id, date: "2025-03-01", expected: "2025-06-01" },
+        { sponsorshipId: juneStart.id, date: "2024-12-01", expected: "2025-06-01" },
+        { sponsorshipId: endedEarly.id, date: "2027-01-10", expected: null },
+        { sponsorshipId: leapStart.id, date: "2025-01-15", expected: "2025-02-28" },
+        { sponsorshipId: juneStart.id, date: "2026-12-01", periodStart: "2027-06-01", expected: "2027-06-01" },
+      ];
+    const paymentIds: string[] = [];
+    for (const paymentCase of paymentCases) {
+      const payment = await createPayment(jwt, contact.id, {
+        sponsorshipId: paymentCase.sponsorshipId,
+        date: paymentCase.date,
+        ...(paymentCase.periodStart ? { periodStart: paymentCase.periodStart } : {}),
+      });
+      paymentIds.push(String(payment.id));
+    }
+
+    const migrationSql = readFileSync(
+      join(__dirname, "../../drizzle/migrations/20261209101834_sponsorship_payment_periods/migration.sql"),
+      "utf8"
+    );
+    const backfillSql = migrationSql.split("-- sponsorship-payment-backfill")[1];
+    expect(backfillSql).toBeDefined();
+    const sql = getAdminSql();
+    await sql.unsafe(backfillSql);
+
+    const rows = await sql<Array<{ id: string; period_start: string | null }>>`
+      SELECT id, to_char(period_start, 'YYYY-MM-DD') AS period_start FROM payments WHERE id = ANY(${paymentIds})
+    `;
+    const periodStartById = new Map(rows.map((row) => [row.id, row.period_start]));
+    paymentCases.forEach((paymentCase, index) => {
+      expect([paymentCase.date, periodStartById.get(paymentIds[index])]).toEqual([
+        paymentCase.date,
+        paymentCase.expected,
+      ]);
     });
   });
 });
