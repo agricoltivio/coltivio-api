@@ -9,6 +9,15 @@ import {
   createPayment,
 } from "./test-utils";
 
+function isoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+const currentYear = new Date().getUTCFullYear();
+const janFirstThisYear = `${currentYear}-01-01`;
+
+type SponsorshipListBody = { data: { result: Array<Record<string, unknown>> } };
+
 describe("Sponsorships", () => {
   beforeEach(cleanDb);
 
@@ -68,22 +77,23 @@ describe("Sponsorships", () => {
     }
   });
 
-  describe("GET /v1/sponsorships — paidThisYear flag", () => {
+  describe("GET /v1/sponsorships — paid status of the current period", () => {
     it("returns paidThisYear=false when no payments exist", async () => {
       const { jwt } = await createUserWithFarm({}, undefined);
       const contact = await createContact(jwt);
       const animal = await createAnimal(jwt);
       const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
-      await createSponsorship(jwt, contact.id, animal.id, program.id);
+      await createSponsorship(jwt, contact.id, animal.id, program.id, { startDate: janFirstThisYear });
 
       const res = await request("GET", "/v1/sponsorships", undefined, jwt);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        data: { result: Array<Record<string, unknown>> };
-      };
+      const body = (await res.json()) as SponsorshipListBody;
       const sponsorships = body.data.result;
       expect(sponsorships).toHaveLength(1);
       expect(sponsorships[0].paidThisYear).toBe(false);
+      expect(sponsorships[0].paidCurrentPeriod).toBe(false);
+      expect(sponsorships[0].currentPeriodStart).toBe(`${janFirstThisYear}T00:00:00.000Z`);
+      expect(sponsorships[0].currentPeriodEnd).toBe(`${currentYear}-12-31T00:00:00.000Z`);
     });
 
     it("returns paidThisYear=false when payments are insufficient", async () => {
@@ -91,70 +101,306 @@ describe("Sponsorships", () => {
       const contact = await createContact(jwt);
       const animal = await createAnimal(jwt);
       const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
-      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id);
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: janFirstThisYear,
+      });
 
       // Pay only 100 of 200 required
       await createPayment(jwt, contact.id, {
         sponsorshipId: sponsorship.id,
         amount: 100,
-        date: "2026-06-01",
+        date: `${currentYear}-06-01`,
       });
 
       const res = await request("GET", "/v1/sponsorships", undefined, jwt);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        data: { result: Array<Record<string, unknown>> };
-      };
+      const body = (await res.json()) as SponsorshipListBody;
       expect(body.data.result[0].paidThisYear).toBe(false);
     });
 
-    it("returns paidThisYear=true when payments for this year cover yearlyCost", async () => {
+    it("returns paid=true when payments dated in the current period cover yearlyCost", async () => {
       const { jwt } = await createUserWithFarm({}, undefined);
       const contact = await createContact(jwt);
       const animal = await createAnimal(jwt);
       const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
-      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id);
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: janFirstThisYear,
+      });
 
-      // Two payments of 100 each in 2026
+      // Two payments of 100 each without periodStart, counted by date
       await createPayment(jwt, contact.id, {
         sponsorshipId: sponsorship.id,
         amount: 100,
-        date: "2026-03-01",
+        date: `${currentYear}-01-01`,
       });
       await createPayment(jwt, contact.id, {
         sponsorshipId: sponsorship.id,
         amount: 100,
-        date: "2026-06-01",
+        date: `${currentYear}-01-02`,
       });
 
       const res = await request("GET", "/v1/sponsorships", undefined, jwt);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        data: { result: Array<Record<string, unknown>> };
-      };
+      const body = (await res.json()) as SponsorshipListBody;
       expect(body.data.result[0].paidThisYear).toBe(true);
+      expect(body.data.result[0].paidCurrentPeriod).toBe(true);
     });
 
-    it("does not count payments from previous years toward paidThisYear", async () => {
+    it("does not count payments dated before the current period", async () => {
       const { jwt } = await createUserWithFarm({}, undefined);
       const contact = await createContact(jwt);
       const animal = await createAnimal(jwt);
       const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
-      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id);
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: `${currentYear - 1}-01-01`,
+      });
 
-      // Full payment but in a previous year
+      // Full payment, dated in the previous period
       await createPayment(jwt, contact.id, {
         sponsorshipId: sponsorship.id,
         amount: 200,
-        date: "2025-12-01",
+        date: `${currentYear - 1}-12-01`,
       });
 
       const res = await request("GET", "/v1/sponsorships", undefined, jwt);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as {
-        data: { result: Array<Record<string, unknown>> };
-      };
+      const body = (await res.json()) as SponsorshipListBody;
       expect(body.data.result[0].paidThisYear).toBe(false);
+      expect(body.data.result[0].paidCurrentPeriod).toBe(false);
+    });
+
+    it("counts an advance payment only for the period given by periodStart", async () => {
+      const { jwt } = await createUserWithFarm({}, undefined);
+      const contact = await createContact(jwt);
+      const animal = await createAnimal(jwt);
+      const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
+      // Started one year ago tomorrow, so the next period starts tomorrow
+      const today = new Date();
+      const tomorrow = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1));
+      const startDate = new Date(
+        Date.UTC(tomorrow.getUTCFullYear() - 1, tomorrow.getUTCMonth(), tomorrow.getUTCDate())
+      );
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: isoDate(startDate),
+      });
+
+      // Paid today for the period starting tomorrow
+      const payment = await createPayment(jwt, contact.id, {
+        sponsorshipId: sponsorship.id,
+        amount: 200,
+        date: isoDate(today),
+        periodStart: isoDate(tomorrow),
+      });
+      expect(payment.periodStart).toBe(tomorrow.toISOString());
+
+      const res = await request("GET", "/v1/sponsorships", undefined, jwt);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as SponsorshipListBody;
+      expect(body.data.result[0].currentPeriodStart).toBe(startDate.toISOString());
+      expect(body.data.result[0].paidCurrentPeriod).toBe(false);
+      expect(body.data.result[0].paidThisYear).toBe(false);
+    });
+
+    it("counts a payment with periodStart of the current period regardless of its date", async () => {
+      const { jwt } = await createUserWithFarm({}, undefined);
+      const contact = await createContact(jwt);
+      const animal = await createAnimal(jwt);
+      const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: janFirstThisYear,
+      });
+
+      // Advance payment made before the period started
+      await createPayment(jwt, contact.id, {
+        sponsorshipId: sponsorship.id,
+        amount: 200,
+        date: `${currentYear - 1}-12-15`,
+        periodStart: janFirstThisYear,
+      });
+
+      const byIdRes = await request("GET", `/v1/sponsorships/byId/${sponsorship.id}`, undefined, jwt);
+      expect(byIdRes.status).toBe(200);
+      const byIdBody = (await byIdRes.json()) as { data: Record<string, unknown> };
+      expect(byIdBody.data.paidCurrentPeriod).toBe(true);
+      expect(byIdBody.data.currentPeriodStart).toBe(`${janFirstThisYear}T00:00:00.000Z`);
+
+      const contactRes = await request("GET", `/v1/contacts/byId/${contact.id}/sponsorships`, undefined, jwt);
+      expect(contactRes.status).toBe(200);
+      const contactBody = (await contactRes.json()) as SponsorshipListBody;
+      expect(contactBody.data.result[0].paidCurrentPeriod).toBe(true);
+    });
+
+    it("rejects a periodStart that is not a period start of the sponsorship", async () => {
+      const { jwt } = await createUserWithFarm({}, undefined);
+      const contact = await createContact(jwt);
+      const animal = await createAnimal(jwt);
+      const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: "2026-06-01",
+      });
+      const paymentsUrl = `/v1/sponsorships/byId/${sponsorship.id}/payments`;
+      const basePayment = { date: "2026-06-01", amount: 200, method: "bank_transfer" };
+
+      for (const periodStart of ["2026-07-01", "2025-06-01"]) {
+        const res = await request("POST", paymentsUrl, { ...basePayment, periodStart }, jwt);
+        expect(res.status).toBe(400);
+      }
+
+      const payment = await createPayment(jwt, contact.id, {
+        sponsorshipId: sponsorship.id,
+        ...basePayment,
+        periodStart: "2027-06-01",
+      });
+      const invalidUpdate = await request(
+        "PATCH",
+        `${paymentsUrl}/byId/${payment.id}`,
+        { periodStart: "2027-01-01" },
+        jwt
+      );
+      expect(invalidUpdate.status).toBe(400);
+      const validUpdate = await request(
+        "PATCH",
+        `${paymentsUrl}/byId/${payment.id}`,
+        { periodStart: "2026-06-01" },
+        jwt
+      );
+      expect(validUpdate.status).toBe(200);
+
+      // A payment can only be updated through its own sponsorship
+      const otherSponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: "2026-07-01",
+      });
+      const crossUpdate = await request(
+        "PATCH",
+        `/v1/sponsorships/byId/${otherSponsorship.id}/payments/byId/${payment.id}`,
+        { periodStart: "2026-07-01" },
+        jwt
+      );
+      expect(crossUpdate.status).toBe(404);
+    });
+
+    it("counts a period marked as paid by hand without a payment", async () => {
+      const { jwt } = await createUserWithFarm({}, undefined);
+      const contact = await createContact(jwt);
+      const animal = await createAnimal(jwt);
+      const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: janFirstThisYear,
+      });
+      const paidPeriodsUrl = `/v1/sponsorships/byId/${sponsorship.id}/paidPeriods`;
+
+      const invalidMark = await request("POST", paidPeriodsUrl, { periodStart: `${currentYear}-02-01` }, jwt);
+      expect(invalidMark.status).toBe(400);
+
+      const markRes = await request(
+        "POST",
+        paidPeriodsUrl,
+        { periodStart: janFirstThisYear, notes: "Paid in cash" },
+        jwt
+      );
+      expect(markRes.status).toBe(200);
+      const paidPeriod = ((await markRes.json()) as { data: Record<string, unknown> }).data;
+      expect(paidPeriod.notes).toBe("Paid in cash");
+
+      // Marking the same period again updates the existing mark
+      const remarkRes = await request("POST", paidPeriodsUrl, { periodStart: janFirstThisYear }, jwt);
+      expect(remarkRes.status).toBe(200);
+
+      const paidRes = await request("GET", `/v1/sponsorships/byId/${sponsorship.id}`, undefined, jwt);
+      const paidBody = (await paidRes.json()) as { data: Record<string, unknown> };
+      expect(paidBody.data.paidCurrentPeriod).toBe(true);
+      expect(paidBody.data.paidPeriods).toHaveLength(1);
+
+      const unmarkRes = await request("DELETE", `${paidPeriodsUrl}/byId/${String(paidPeriod.id)}`, undefined, jwt);
+      expect(unmarkRes.status).toBe(200);
+
+      const unpaidRes = await request("GET", "/v1/sponsorships", undefined, jwt);
+      const unpaidBody = (await unpaidRes.json()) as SponsorshipListBody;
+      expect(unpaidBody.data.result[0].paidCurrentPeriod).toBe(false);
+      expect(unpaidBody.data.result[0].paidPeriods).toHaveLength(0);
+    });
+
+    it("keeps payments and marks on their sponsorship year when the dates change", async () => {
+      const { jwt } = await createUserWithFarm({}, undefined);
+      const contact = await createContact(jwt);
+      const animal = await createAnimal(jwt);
+      const program = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, program.id, {
+        startDate: "2026-06-01",
+      });
+      const sponsorshipUrl = `/v1/sponsorships/byId/${sponsorship.id}`;
+
+      // 2nd and 3rd sponsorship year paid in advance, 1st marked by hand
+      const secondYearPayment = await createPayment(jwt, contact.id, {
+        sponsorshipId: sponsorship.id,
+        amount: 200,
+        date: "2026-12-01",
+        periodStart: "2027-06-01",
+      });
+      const thirdYearPayment = await createPayment(jwt, contact.id, {
+        sponsorshipId: sponsorship.id,
+        amount: 200,
+        date: "2026-12-01",
+        periodStart: "2028-06-01",
+      });
+      const markRes = await request("POST", `${sponsorshipUrl}/paidPeriods`, { periodStart: "2026-06-01" }, jwt);
+      expect(markRes.status).toBe(200);
+
+      const moveRes = await request("PATCH", sponsorshipUrl, { startDate: "2026-09-01" }, jwt);
+      expect(moveRes.status).toBe(200);
+
+      const movedRes = await request("GET", sponsorshipUrl, undefined, jwt);
+      const moved = (
+        (await movedRes.json()) as {
+          data: { payments: Array<Record<string, unknown>>; paidPeriods: Array<Record<string, unknown>> };
+        }
+      ).data;
+      const periodStartOf = (paymentId: unknown) =>
+        moved.payments.find((payment) => payment.id === paymentId)?.periodStart;
+      expect(periodStartOf(secondYearPayment.id)).toBe("2027-09-01T00:00:00.000Z");
+      expect(periodStartOf(thirdYearPayment.id)).toBe("2028-09-01T00:00:00.000Z");
+      expect(moved.paidPeriods.map((paidPeriod) => paidPeriod.periodStart)).toEqual(["2026-09-01T00:00:00.000Z"]);
+
+      // Ending the sponsorship before its 3rd year: that payment counts by date again
+      const endRes = await request("PATCH", sponsorshipUrl, { endDate: "2028-03-01" }, jwt);
+      expect(endRes.status).toBe(200);
+      const endedRes = await request("GET", sponsorshipUrl, undefined, jwt);
+      const ended = ((await endedRes.json()) as { data: { payments: Array<Record<string, unknown>> } }).data;
+      const endedPeriodStartOf = (paymentId: unknown) =>
+        ended.payments.find((payment) => payment.id === paymentId)?.periodStart;
+      expect(endedPeriodStartOf(secondYearPayment.id)).toBe("2027-09-01T00:00:00.000Z");
+      expect(endedPeriodStartOf(thirdYearPayment.id)).toBeNull();
+    });
+
+    it("keeps the paid amount but shows unpaid after a mid-period change to a more expensive program", async () => {
+      const { jwt } = await createUserWithFarm({}, undefined);
+      const contact = await createContact(jwt);
+      const animal = await createAnimal(jwt);
+      const basicProgram = await createSponsorshipProgram(jwt, { yearlyCost: 200 });
+      const goldProgram = await createSponsorshipProgram(jwt, { name: "Gold", yearlyCost: 300 });
+      const sponsorship = await createSponsorship(jwt, contact.id, animal.id, basicProgram.id, {
+        startDate: janFirstThisYear,
+      });
+      await createPayment(jwt, contact.id, {
+        sponsorshipId: sponsorship.id,
+        amount: 200,
+        date: janFirstThisYear,
+        periodStart: janFirstThisYear,
+      });
+      const sponsorshipUrl = `/v1/sponsorships/byId/${sponsorship.id}`;
+
+      const paidRes = await request("GET", sponsorshipUrl, undefined, jwt);
+      const paidBody = (await paidRes.json()) as { data: Record<string, unknown> };
+      expect(paidBody.data.paidCurrentPeriod).toBe(true);
+      expect(paidBody.data.currentPeriodPaidAmount).toBe(200);
+
+      const changeRes = await request("PATCH", sponsorshipUrl, { sponsorshipProgramId: goldProgram.id }, jwt);
+      expect(changeRes.status).toBe(200);
+
+      const changedRes = await request("GET", sponsorshipUrl, undefined, jwt);
+      const changedBody = (await changedRes.json()) as { data: Record<string, unknown> };
+      expect(changedBody.data.paidCurrentPeriod).toBe(false);
+      expect(changedBody.data.currentPeriodPaidAmount).toBe(200);
     });
 
     it("includes sponsorshipProgram in the list response", async () => {
