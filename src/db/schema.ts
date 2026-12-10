@@ -859,7 +859,7 @@ export const plots = pgTable.withRLS(
     name: text().notNull(),
     localId: text(), // parcel number
     // Deprecated: no longer read or written. A plot's usage code is derived from its active crop rotation
-    // (rotation usage, else crop usage). Kept until the migrated data is verified, then dropped.
+    // (the usage code stored on the rotation). Kept until the migrated data is verified, then dropped.
     legacyUsage: integer("usage"),
     cuttingDate: date({ mode: "date" }),
     geometry: polygon().notNull(),
