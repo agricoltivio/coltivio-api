@@ -36,7 +36,8 @@ const createPlotSchema = z.object({
 const updatePlotSchema = z.object({
   name: z.string().optional(),
   localId: z.string().optional(),
-  usage: z.number().optional(),
+  // older app versions: written onto the crop rotation covering today (see updatePlot)
+  usage: z.number().int().optional(),
   additionalUsages: z.string().optional(),
   cuttingDate: ez.dateIn().nullable().optional(),
   geometry: multiPolygonSchema.optional(),

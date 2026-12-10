@@ -164,7 +164,7 @@ function expandOccurrences(range: DateRangeWithRecurrence, queryFrom: Date, quer
 // Check if two date ranges overlap considering yearly recurrences.
 // Expands both into concrete occurrences and compares timestamps directly —
 // avoids false positives from the day-of-year approach with year-spanning ranges.
-function rangesOverlap(a: DateRangeWithRecurrence, b: DateRangeWithRecurrence): boolean {
+export function rangesOverlap(a: DateRangeWithRecurrence, b: DateRangeWithRecurrence): boolean {
   if (!a.recurrence && !b.recurrence) {
     return a.fromDate <= b.toDate && b.fromDate <= a.toDate;
   }

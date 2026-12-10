@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull, ne, SQL, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, ne, SQL, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import escapeRegExp from "lodash/escapeRegExp";
-import { CropRotation, findActiveRotationOccurrence } from "../crop-rotations/crop-rotations";
+import { CropRotation, findActiveRotationOccurrence, rangesOverlap } from "../crop-rotations/crop-rotations";
 import { TFunction } from "i18next";
 import { RlsDb, Transaction } from "../db/db";
 import { CodedError } from "../errors";
@@ -41,7 +41,7 @@ export type PlotCreateInput = Omit<
 > & {
   geometry: MultiPolygon;
   // Not stored on the plot: creating a plot with a usage code gives it a current-year rotation with the crop for that
-  // code, the plot's usage code is then derived from that rotation. Ignored on update.
+  // code, the plot's usage code is then derived from that rotation. On update see updatePlot.
   usage?: number;
 };
 export type PlotUpdateInput = Partial<Omit<PlotCreateInput, "archivedAt">> & { archived?: boolean };
@@ -467,26 +467,64 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
     },
 
     async updatePlot(id: string, data: PlotUpdateInput): Promise<Plot> {
-      // usage is ignored (older app versions still send it), it's derived from the active crop rotation
-      const { archived, usage: _ignoredUsage, ...plotData } = data;
+      const { archived, usage, geometry, ...plotData } = data;
       const result = await rlsDb.rls(async (tx) => {
-        const [plot] = await tx
-          .update(plots)
-          .set({
-            ...plotData,
-            ...(archived !== undefined ? { archivedAt: archived ? new Date() : null } : {}),
-            geometry: data.geometry
-              ? repairedMultiPolygon(sql`ST_GeomFromGeoJSON(${JSON.stringify(data.geometry)})`)
-              : undefined,
-          })
-          .where(eq(plots.id, id))
-          .returning({
-            id: plots.id,
-            geometry: plots.geometry,
-            archivedAt: plots.archivedAt,
-            isEmpty: sql<boolean>`ST_IsEmpty(${plots.geometry})`,
-          });
+        const plotValues = {
+          ...plotData,
+          ...(archived !== undefined ? { archivedAt: archived ? new Date() : null } : {}),
+          ...(geometry ? { geometry: repairedMultiPolygon(sql`ST_GeomFromGeoJSON(${JSON.stringify(geometry)})`) } : {}),
+        };
+        const plotColumns = {
+          id: plots.id,
+          geometry: plots.geometry,
+          archivedAt: plots.archivedAt,
+          farmId: plots.farmId,
+          isEmpty: sql<boolean>`ST_IsEmpty(${plots.geometry})`,
+        };
+        // an update with only a usage code (older app versions) has no plot column to set. Input fields that aren't
+        // plot columns (plotId, additionalUsages) are dropped by drizzle and don't count.
+        const plotColumnNames = Object.keys(getTableColumns(plots));
+        const hasPlotValues = Object.entries(plotValues).some(
+          ([key, value]) => value !== undefined && plotColumnNames.includes(key)
+        );
+        const [plot] = hasPlotValues
+          ? await tx.update(plots).set(plotValues).where(eq(plots.id, id)).returning(plotColumns)
+          : await tx.select(plotColumns).from(plots).where(eq(plots.id, id));
         if (!plot) throw createHttpError(404, "Plot not found");
+
+        // Older app versions still edit the usage code on the plot. It lives on the crop rotations now: it goes onto
+        // the rotation covering today, or without one into a new current-year rotation like on plot create (only if
+        // that doesn't overlap a rotation of the plot, otherwise the code is dropped as before).
+        if (usage !== undefined) {
+          const today = new Date();
+          const plotRotations = await tx.query.cropRotations.findMany({
+            where: { plotId: id },
+            with: { recurrence: true, crop: { with: { family: true } } },
+          });
+          const activeOccurrence = findActiveRotationOccurrence(plotRotations, today);
+          if (activeOccurrence) {
+            if (activeOccurrence.usage !== usage) {
+              await tx.update(cropRotations).set({ usage }).where(eq(cropRotations.id, activeOccurrence.id));
+            }
+          } else {
+            const currentYear = today.getFullYear();
+            // same range as createRotationsForUsageCodes creates
+            const currentYearRange = {
+              fromDate: new Date(Date.UTC(currentYear, 0, 1)),
+              toDate: new Date(Date.UTC(currentYear, 11, 31)),
+              recurrence: { interval: 1, until: null },
+            };
+            const overlapsExisting = plotRotations.some((rotation) =>
+              rangesOverlap(
+                { fromDate: rotation.fromDate, toDate: rotation.toDate, recurrence: rotation.recurrence },
+                currentYearRange
+              )
+            );
+            if (!overlapsExisting) {
+              await createRotationsForUsageCodes(tx, plot.farmId, t, [{ plotId: id, usage }]);
+            }
+          }
+        }
 
         if (data.geometry) {
           if (plot.isEmpty) {

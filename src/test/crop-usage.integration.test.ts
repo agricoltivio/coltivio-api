@@ -216,7 +216,7 @@ describe("Plot usage code derived from the active crop rotation", () => {
     expect((await getPlot(jwt, plot.id)).usage).toBe(602);
   });
 
-  it("creates a current-year rotation for a usage code sent on plot create, ignores it on update", async () => {
+  it("creates a current-year rotation for a usage code sent on plot create", async () => {
     const { jwt } = await createUserWithFarm();
     // 613 maps to Naturwiese, which every farm starts with (no default code): the code goes on the rotation
     const created = await createPlot(jwt, { usage: 613 });
@@ -231,12 +231,44 @@ describe("Plot usage code derived from the active crop rotation", () => {
     });
     expect(withoutCode.usage).toBeNull();
     expect(withoutCode.currentCropRotation).toBeNull();
+  });
 
-    const updateRes = await request("PATCH", `/v1/plots/byId/${plot.id}`, { usage: 611, name: "Renamed" }, jwt);
+  it("writes a usage code sent on plot update (older app versions) onto the crop rotations", async () => {
+    const { jwt } = await createUserWithFarm();
+    const crop = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
+
+    // with a rotation covering today: the code goes onto that rotation, the crop stays
+    const withRotation = await createPlot(jwt);
+    const rotation = await createCropRotation(jwt, withRotation.id, crop.id, thisYear);
+    const updateRes = await request("PATCH", `/v1/plots/byId/${withRotation.id}`, { usage: 613, name: "Renamed" }, jwt);
     expect(updateRes.status).toBe(200);
     const updated = ((await updateRes.json()) as { data: PlotResponse & { name: string } }).data;
     expect(updated.name).toBe("Renamed");
     expect(updated.usage).toBe(613);
+    expect(updated.currentCropRotation).toMatchObject({ id: rotation.id, cropId: crop.id, usage: 613 });
+
+    // without any rotation: a current-year rotation with the crop for the code, like on plot create
+    const withoutRotation = await createPlot(jwt, { geometry: squareGeometry(9.0), name: "No rotation" });
+    // only the usage code, no plot column to update
+    const onlyUsageRes = await request("PATCH", `/v1/plots/byId/${withoutRotation.id}`, { usage: 613 }, jwt);
+    expect(onlyUsageRes.status).toBe(200);
+    const created = await getPlot(jwt, withoutRotation.id);
+    expect(created.usage).toBe(613);
+    expect(created.currentCropRotation).toMatchObject({ usage: 613 });
+
+    // a rotation later this year doesn't cover today, a yearly current-year rotation would overlap it: dropped
+    const laterThisYear = await createPlot(jwt, { geometry: squareGeometry(9.1), name: "Later rotation" });
+    const later = new Date();
+    later.setDate(later.getDate() + 1);
+    const laterEnd = new Date(later);
+    laterEnd.setDate(laterEnd.getDate() + 1);
+    await createCropRotation(jwt, laterThisYear.id, crop.id, {
+      fromDate: later.toISOString().slice(0, 10),
+      toDate: laterEnd.toISOString().slice(0, 10),
+    });
+    const droppedRes = await request("PATCH", `/v1/plots/byId/${laterThisYear.id}`, { usage: 613 }, jwt);
+    expect(droppedRes.status).toBe(200);
+    expect((await getPlot(jwt, laterThisYear.id)).usage).toBeNull();
   });
 
   it("groups the dashboard plots by the derived usage code", async () => {
