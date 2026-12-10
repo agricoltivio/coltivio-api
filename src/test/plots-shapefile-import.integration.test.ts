@@ -13,15 +13,14 @@ import federalFarmPlotsFixture from "./fixtures/federal-farm-plots.json";
 
 type ParseError = { code: string; value?: string };
 
-// Derived usage code per plot of a farm: the crop rotation's usage code, else the crop's default
+// Usage code per plot of a farm, stored on its crop rotation
 async function derivedPlotUsages(farmId: string): Promise<Map<string, number | null>> {
   const rows = await getAdminDb()
     .select({
       plotId: schema.cropRotations.plotId,
-      usage: sql<number | null>`coalesce(${schema.cropRotations.usage}, ${schema.crops.usage})`,
+      usage: schema.cropRotations.usage,
     })
     .from(schema.cropRotations)
-    .innerJoin(schema.crops, sql`${schema.crops.id} = ${schema.cropRotations.cropId}`)
     .where(sql`${schema.cropRotations.farmId} = ${farmId}`);
   return new Map(rows.map((row) => [row.plotId, row.usage]));
 }

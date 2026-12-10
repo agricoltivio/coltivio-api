@@ -48,7 +48,7 @@ export type PlotUpdateInput = Partial<Omit<PlotCreateInput, "archivedAt">> & { a
 export type Plot = Omit<typeof plots.$inferSelect, "geometry" | "legacyUsage"> & {
   geometry: MultiPolygon;
   currentCropRotation: CropRotation | null;
-  // derived from the active crop rotation: the rotation's usage code, else the crop's default
+  // derived from the active crop rotation's usage code
   usage: number | null;
 };
 export type ShapefileImportCompleteness = "full" | "partial" | "geometries_only";
@@ -419,7 +419,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
           return {
             ...rest,
             currentCropRotation,
-            usage: currentCropRotation ? (currentCropRotation.usage ?? currentCropRotation.crop.usage) : null,
+            usage: currentCropRotation ? currentCropRotation.usage : null,
           };
         }
       });
@@ -460,7 +460,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
           return {
             ...plot,
             currentCropRotation,
-            usage: currentCropRotation ? (currentCropRotation.usage ?? currentCropRotation.crop.usage) : null,
+            usage: currentCropRotation ? currentCropRotation.usage : null,
           };
         });
       });

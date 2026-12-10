@@ -22,7 +22,7 @@ const draftPlanRotationInputSchema = z.object({
   toDate: ez.dateIn(),
   recurrenceInterval: z.number().int().min(1).optional(),
   recurrenceUntil: ez.dateIn().optional(),
-  // federal usage code overriding the crop's default usage code
+  // federal usage code, clients preselect the crop's default; left out, the entry has none
   usage: z.number().int().optional(),
 });
 

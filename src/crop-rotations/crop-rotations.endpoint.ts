@@ -16,7 +16,7 @@ export const cropRotationSchema = z.object({
   sowingDate: ez.dateOut().nullable(),
   fromDate: ez.dateOut(),
   toDate: ez.dateOut(),
-  // federal usage code overriding the crop's default usage code
+  // federal usage code of the rotation, clients preselect the crop's default; never filled in by the server
   usage: z.number().nullable(),
   crop: cropSchema,
 });

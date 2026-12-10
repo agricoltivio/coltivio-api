@@ -51,7 +51,7 @@ export async function createPlotsWithCrops(
 
 // Gives each plot a current-year crop rotation with yearly recurrence for its usage code: the crop is the farm's crop
 // for that code (reused, or created like on farm creation; no code maps to the "unknown" crop). The plot's usage code
-// is derived from that rotation: it is stored on the rotation whenever the crop's default usage code differs.
+// is derived from that rotation, which always stores the code.
 // Used by the imports and by plot create / merge when a usage code is sent.
 export async function createRotationsForUsageCodes(
   tx: Transaction,
@@ -117,7 +117,7 @@ export async function createRotationsForUsageCodes(
           fromDate,
           toDate,
           plotId,
-          usage: usage !== null && usage !== crop.usage ? usage : null,
+          usage: usage ?? crop.usage,
         };
       })
     )

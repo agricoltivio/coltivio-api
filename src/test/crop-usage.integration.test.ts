@@ -56,28 +56,38 @@ describe("Plot usage code derived from the active crop rotation", () => {
     expect(plot.usage).toBeNull();
   });
 
-  it("uses the crop's default usage code, a rotation override wins", async () => {
+  it("stores only the usage code the client sends, never the crop's default", async () => {
     const { jwt } = await createUserWithFarm();
     const plot = await createPlot(jwt);
     const crop = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
+
+    // sent without a code: the rotation has none, no fallback to the crop's default
     const rotation = await createCropRotation(jwt, plot.id, crop.id, thisYear);
     expect(rotation.usage).toBeNull();
+    expect((await getPlot(jwt, plot.id)).usage).toBeNull();
+
+    const changeRes = await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { usage: 611 }, jwt);
+    expect(changeRes.status).toBe(200);
+    expect(((await changeRes.json()) as { data: { usage: number | null } }).data.usage).toBe(611);
     expect((await getPlot(jwt, plot.id)).usage).toBe(611);
 
-    // the rotation overrides the crop default
-    const overrideRes = await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { usage: 613 }, jwt);
-    expect(overrideRes.status).toBe(200);
-    expect(((await overrideRes.json()) as { data: { usage: number | null } }).data.usage).toBe(613);
-    expect((await getPlot(jwt, plot.id)).usage).toBe(613);
+    // changing the crop's default later doesn't change the existing rotation
+    await request("PATCH", `/v1/crops/byId/${crop.id}`, { usage: 612 }, jwt);
+    expect((await getPlot(jwt, plot.id)).usage).toBe(611);
 
     // the list returns the same derived value
     const listRes = await request("GET", "/v1/plots", undefined, jwt);
     const list = ((await listRes.json()) as { data: { result: PlotResponse[] } }).data.result;
-    expect(list.find((entry) => entry.id === plot.id)!.usage).toBe(613);
+    expect(list.find((entry) => entry.id === plot.id)!.usage).toBe(611);
 
-    // removing the override falls back to the crop default
+    // changing the crop without a code keeps the rotation's code
+    const wheat = await createCrop(jwt, { name: "Winterweizen", category: "grain", usage: 513 });
+    const cropChangeRes = await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { cropId: wheat.id }, jwt);
+    expect(((await cropChangeRes.json()) as { data: { usage: number | null } }).data.usage).toBe(611);
+
+    // clearing the code leaves the rotation without one
     await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { usage: null }, jwt);
-    expect((await getPlot(jwt, plot.id)).usage).toBe(611);
+    expect((await getPlot(jwt, plot.id)).usage).toBeNull();
   });
 
   it("has no usage code when the active crop has none", async () => {
@@ -117,12 +127,14 @@ describe("Plot usage code derived from the active crop rotation", () => {
       fromDate: dayString(-30, 2),
       toDate: dayString(30, 2),
       recurrence: { interval: 1 },
+      usage: 601,
     });
     // yearly, starts later (last year) but its occurrences don't cover today
     await createCropRotation(jwt, plot.id, laterCrop.id, {
       fromDate: dayString(60, 1),
       toDate: dayString(90, 1),
       recurrence: { interval: 1 },
+      usage: 556,
     });
     const result = await getPlot(jwt, plot.id);
     expect(result.currentCropRotation?.cropId).toBe(coveringCrop.id);
@@ -189,7 +201,7 @@ describe("Plot usage code derived from the active crop rotation", () => {
     const before = ((await dashboardBefore.json()) as { data: { plots: { byUsage: { usage: string }[] } } }).data;
     expect(before.plots.byUsage.map((entry) => entry.usage)).toEqual(["unknown"]);
 
-    await createCropRotation(jwt, plot.id, crop.id, thisYear);
+    await createCropRotation(jwt, plot.id, crop.id, { ...thisYear, usage: 611 });
     const dashboardRes = await request("GET", "/v1/farm/dashboard", undefined, jwt);
     expect(dashboardRes.status).toBe(200);
     const dashboard = (
@@ -325,6 +337,20 @@ describe("Draft plans carry the usage code", () => {
     const applyRes = await request("POST", `/v1/cropRotations/draftPlans/byId/${plan.id}/apply`, undefined, jwt);
     expect(applyRes.status).toBe(200);
     expect((await getPlot(jwt, plot.id)).usage).toBe(612);
+  });
+
+  it("leaves draft entries sent without a usage code without one", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt, { name: "Kunstwiese", category: "grass", usage: 601 });
+    const createRes = await request(
+      "POST",
+      "/v1/cropRotations/draftPlans",
+      { name: "Plan", plots: [{ plotId: plot.id, rotations: [{ cropId: crop.id, ...thisYear }] }] },
+      jwt
+    );
+    const plan = ((await createRes.json()) as { data: { plots: { rotations: { usage: number | null }[] }[] } }).data;
+    expect(plan.plots[0].rotations[0].usage).toBeNull();
   });
 });
 

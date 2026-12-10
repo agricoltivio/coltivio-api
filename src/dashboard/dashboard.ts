@@ -99,8 +99,7 @@ export function computeActiveCropRotations(
   });
 }
 
-// Groups plots by their usage code, derived from the crop rotation covering today (the rotation's usage code,
-// else the crop's default). Plots without an active rotation or code count as "unknown".
+// Groups plots by the usage code of the crop rotation covering today. Plots without an active rotation or code count as "unknown".
 export function computePlotsByUsage(
   plots: { id: string; size: number }[],
   rotations: CropRotationWithCropAndRecurrence[]
@@ -114,7 +113,7 @@ export function computePlotsByUsage(
   for (const plot of plots) {
     // same choice of the current rotation as the plot endpoints
     const activeRotation = findActiveRotationOccurrence(rotationsByPlotId.get(plot.id) ?? [], today);
-    const usageCode = activeRotation ? (activeRotation.usage ?? activeRotation.crop.usage) : null;
+    const usageCode = activeRotation ? activeRotation.usage : null;
     const usage = usageCode !== null ? String(usageCode) : "unknown";
     const entry = byUsage.get(usage) ?? { count: 0, totalAreaM2: 0 };
     entry.count++;

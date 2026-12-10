@@ -480,7 +480,8 @@ export const cropRotations = pgTable.withRLS(
     sowingDate: date({ mode: "date" }),
     fromDate: date({ mode: "date" }).notNull(),
     toDate: date({ mode: "date" }).notNull(),
-    // Federal usage code for this rotation, overrides the crop's default usage code
+    // Federal usage code of this rotation, always stored (preselected from the crop's default), so changing the
+    // crop's default later doesn't change existing rotations
     usage: integer(),
   },
   (table) => [
@@ -626,7 +627,7 @@ export const cropRotationDraftPlanEntries = pgTable.withRLS(
     toDate: date({ mode: "date" }).notNull(),
     recurrenceInterval: integer(),
     recurrenceUntil: date({ mode: "date" }),
-    // Federal usage code overriding the crop's default usage code, like crop_rotations.usage
+    // Federal usage code, like crop_rotations.usage
     usage: integer(),
   },
   (table) => [
@@ -958,7 +959,7 @@ export const crops = pgTable.withRLS(
     familyId: uuid(),
     variety: text(),
     waitingTimeInYears: integer(),
-    // Default federal usage code of the crop, a crop rotation can override it
+    // Default federal usage code of the crop, preselected for its new crop rotations
     usage: integer(),
     additionalNotes: text(),
   },

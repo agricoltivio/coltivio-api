@@ -21,7 +21,7 @@ export const cropSchema = z.object({
   category: cropCategorySchema,
   familyId: z.string().nullable(),
   variety: z.string().nullable(),
-  // default federal usage code, a crop rotation can override it
+  // default federal usage code, preselected for new crop rotations of the crop
   usage: z.number().nullable(),
   waitingTimeInYears: z.number().nullable(),
   additionalNotes: z.string().nullable(),

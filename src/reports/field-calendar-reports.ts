@@ -211,12 +211,12 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
         };
 
         // Usage code of a plot on a date: the usage code of the crop rotation covering that date (latest start
-        // first), else its crop's default usage code
+        // first)
         const usageOnDate = (plot: (typeof plots)[0], date: Date): number | null => {
           const coveringRotation = [...plot.cropRotations]
             .reverse()
             .find((rotation) => expandCropRotation(rotation, date, date, plot.archivedAt).length > 0);
-          return coveringRotation ? (coveringRotation.usage ?? coveringRotation.crop.usage) : null;
+          return coveringRotation ? coveringRotation.usage : null;
         };
 
         // Write rotation bars for one plot's rotations on a single sheet row.
