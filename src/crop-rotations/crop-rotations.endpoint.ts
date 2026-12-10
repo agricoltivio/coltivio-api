@@ -16,6 +16,9 @@ export const cropRotationSchema = z.object({
   sowingDate: ez.dateOut().nullable(),
   fromDate: ez.dateOut(),
   toDate: ez.dateOut(),
+  // federal usage code of the rotation, clients preselect the crop's default. Omitted on create (older app
+  // versions): the crop's default is stored; null: no code
+  usage: z.number().nullable(),
   crop: cropSchema,
 });
 
@@ -40,6 +43,7 @@ const createCropRotationSchema = z.object({
   sowingDate: ez.dateIn().optional(),
   fromDate: ez.dateIn(),
   toDate: ez.dateIn(),
+  usage: z.number().int().optional().nullable(),
   recurrence: recurrenceSchema.optional(),
 });
 
@@ -48,6 +52,7 @@ const updateCropRotationSchema = z.object({
   sowingDate: ez.dateIn().optional(),
   fromDate: ez.dateIn().optional(),
   toDate: ez.dateIn().optional(),
+  usage: z.number().int().optional().nullable(),
   recurrence: recurrenceSchema.optional().nullable(),
 });
 
@@ -167,6 +172,7 @@ export const createCropRotationsByPlotEndpoint = cropRotationsWrite.build({
         sowingDate: ez.dateIn().optional(),
         fromDate: ez.dateIn(),
         toDate: ez.dateIn(),
+        usage: z.number().int().optional().nullable(),
         recurrence: recurrenceSchema.optional(),
       })
     ),
@@ -196,6 +202,7 @@ export const planCropRotationsEndpoint = cropRotationsWrite.build({
             sowingDate: ez.dateIn().optional(),
             fromDate: ez.dateIn(),
             toDate: ez.dateIn(),
+            usage: z.number().int().optional().nullable(),
             recurrence: recurrenceSchema.optional(),
           })
         ),

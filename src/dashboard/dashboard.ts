@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { and, count, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { TFunction } from "i18next";
-import { expandRecurrence } from "../crop-rotations/crop-rotations";
+import { expandRecurrence, findActiveRotationOccurrence } from "../crop-rotations/crop-rotations";
 import { RlsDb } from "../db/db";
 import * as tables from "../db/schema";
 import { MultiPolygon } from "../geo/geojson";
@@ -99,6 +99,30 @@ export function computeActiveCropRotations(
   });
 }
 
+// Groups plots by the usage code of the crop rotation covering today. Plots without an active rotation or code count as "unknown".
+export function computePlotsByUsage(
+  plots: { id: string; size: number }[],
+  rotations: CropRotationWithCropAndRecurrence[]
+): { usage: string; count: number; totalAreaM2: number }[] {
+  const today = new Date();
+  const rotationsByPlotId = new Map<string, CropRotationWithCropAndRecurrence[]>();
+  for (const rotation of rotations) {
+    rotationsByPlotId.set(rotation.plotId, [...(rotationsByPlotId.get(rotation.plotId) ?? []), rotation]);
+  }
+  const byUsage = new Map<string, { count: number; totalAreaM2: number }>();
+  for (const plot of plots) {
+    // same choice of the current rotation as the plot endpoints
+    const activeRotation = findActiveRotationOccurrence(rotationsByPlotId.get(plot.id) ?? [], today);
+    const usageCode = activeRotation ? activeRotation.usage : null;
+    const usage = usageCode !== null ? String(usageCode) : "unknown";
+    const entry = byUsage.get(usage) ?? { count: 0, totalAreaM2: 0 };
+    entry.count++;
+    entry.totalAreaM2 += plot.size;
+    byUsage.set(usage, entry);
+  }
+  return Array.from(byUsage.entries()).map(([usage, entry]) => ({ usage, ...entry }));
+}
+
 // Keyed lookup for conservation method translations — "none" maps to null to signal omission
 const CONSERVATION_METHOD_LABELS: Record<
   (typeof tables.conservationMethod.enumValues)[number],
@@ -143,7 +167,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
           fertAppsByPlot,
           cropProtAppsByProduct,
           cropProtAppsByPlot,
-          plotsByUsage,
+          farmPlots,
           activeCropRotations,
         ] = await Promise.all([
           // Animals grouped by type
@@ -305,16 +329,11 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             )
             .groupBy(tables.plots.id, tables.plots.name),
 
-          // Plots grouped by usage with total area
+          // Plots, grouped by their derived usage code in memory
           tx
-            .select({
-              usage: tables.plots.usage,
-              count: count(),
-              totalAreaM2: sql<number>`COALESCE(SUM(${tables.plots.size}), 0)`,
-            })
+            .select({ id: tables.plots.id, size: tables.plots.size })
             .from(tables.plots)
-            .where(eq(tables.plots.farmId, farmId))
-            .groupBy(tables.plots.usage),
+            .where(eq(tables.plots.farmId, farmId)),
 
           // All rotations with recurrences — active ones are determined in-memory
           // via expandRecurrence, since recurrences cycle the original fromDate/toDate
@@ -333,8 +352,9 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
         const totalKilos = harvestsByCrop.reduce((sum, row) => sum + Number(row.totalKilos), 0);
         const totalFertCount = fertAppsByPlot.reduce((sum, row) => sum + row.count, 0);
         const totalCropProtCount = cropProtAppsByPlot.reduce((sum, row) => sum + row.count, 0);
-        const totalPlots = plotsByUsage.reduce((sum, row) => sum + row.count, 0);
-        const totalAreaM2 = plotsByUsage.reduce((sum, row) => sum + Number(row.totalAreaM2), 0);
+        const plotsByUsage = computePlotsByUsage(farmPlots, activeCropRotations);
+        const totalPlots = farmPlots.length;
+        const totalAreaM2 = farmPlots.reduce((sum, plot) => sum + plot.size, 0);
 
         return {
           animals: {
@@ -388,11 +408,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
           plots: {
             total: totalPlots,
             totalAreaM2,
-            byUsage: plotsByUsage.map((r) => ({
-              usage: r.usage != null ? String(r.usage) : "unknown",
-              count: r.count,
-              totalAreaM2: Number(r.totalAreaM2),
-            })),
+            byUsage: plotsByUsage,
           },
           cropRotations: {
             active: computeActiveCropRotations(activeCropRotations),

@@ -22,6 +22,8 @@ const draftPlanRotationInputSchema = z.object({
   toDate: ez.dateIn(),
   recurrenceInterval: z.number().int().min(1).optional(),
   recurrenceUntil: ez.dateIn().optional(),
+  // federal usage code, clients preselect the crop's default. Omitted (older app versions): the crop's default; null: none
+  usage: z.number().int().optional().nullable(),
 });
 
 const draftPlanPlotInputSchema = z.object({
