@@ -1,7 +1,7 @@
 import { addYears, isWithinInterval } from "date-fns";
 import { eq } from "drizzle-orm";
 import { Crop } from "../crops/crops";
-import { RlsDb } from "../db/db";
+import { RlsDb, Transaction } from "../db/db";
 import { CodedError } from "../errors";
 import { cropRotationYearlyRecurrences, cropRotations, farmIdColumnValue } from "../db/schema";
 
@@ -44,7 +44,7 @@ export type CropRotationByPlotCreateManyInput = {
     sowingDate?: Date;
     fromDate: Date;
     toDate: Date;
-    usage?: number;
+    usage?: number | null;
     recurrence?: CropRotationRecurrenceInput;
   }>;
 };
@@ -57,7 +57,7 @@ export type CropRotationsPlanInput = {
       sowingDate?: Date;
       fromDate: Date;
       toDate: Date;
-      usage?: number;
+      usage?: number | null;
       recurrence?: CropRotationRecurrenceInput;
     }>;
   }>;
@@ -118,6 +118,18 @@ export function findActiveRotationOccurrence(
     if (occurrence) return occurrence;
   }
   return null;
+}
+
+// A rotation stores its own usage code, the clients preselect the crop's default. Older app versions don't send the
+// field at all: only then the crop's current default is stored. An explicit null means no code.
+export async function cropDefaultUsageCodes(tx: Transaction, cropIds: string[]): Promise<Map<string, number | null>> {
+  const uniqueCropIds = [...new Set(cropIds)];
+  if (uniqueCropIds.length === 0) return new Map();
+  const farmCrops = await tx.query.crops.findMany({
+    where: { id: { in: uniqueCropIds } },
+    columns: { id: true, usage: true },
+  });
+  return new Map(farmCrops.map((crop) => [crop.id, crop.usage]));
 }
 
 export type DateRangeWithRecurrence = {
@@ -365,10 +377,15 @@ export function cropRotationsApi(rlsDb: RlsDb) {
           [newRange]
         );
 
+        const defaultUsageCodes = await cropDefaultUsageCodes(tx, [rotationInput.cropId]);
         const [plotCrop] = await tx
           .insert(cropRotations)
           .values({
             ...rotationInput,
+            usage:
+              rotationInput.usage !== undefined
+                ? rotationInput.usage
+                : (defaultUsageCodes.get(rotationInput.cropId) ?? null),
             ...farmIdColumnValue,
           })
           .returning();
@@ -416,7 +433,10 @@ export function cropRotationsApi(rlsDb: RlsDb) {
         newRanges.forEach(checkRotationDateOrder);
         checkRotationOverlaps(existingRanges, newRanges);
 
-        // Create the rotations
+        const defaultUsageCodes = await cropDefaultUsageCodes(
+          tx,
+          input.crops.map((plotRotation) => plotRotation.cropId)
+        );
         const createdCropRotations = await tx
           .insert(cropRotations)
           .values(
@@ -426,7 +446,10 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               toDate: plotRotation.toDate,
               cropId: plotRotation.cropId,
               sowingDate: plotRotation.sowingDate,
-              usage: plotRotation.usage,
+              usage:
+                plotRotation.usage !== undefined
+                  ? plotRotation.usage
+                  : (defaultUsageCodes.get(plotRotation.cropId) ?? null),
               ...farmIdColumnValue,
             }))
           )
@@ -490,6 +513,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
           checkRotationOverlaps(existingRanges, [newRange]);
         }
 
+        const cropDefaultUsageCode = (await cropDefaultUsageCodes(tx, [input.cropId])).get(input.cropId) ?? null;
         const createdCropRotations = await tx
           .insert(cropRotations)
           .values(
@@ -499,7 +523,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               toDate: plotRotation.toDate,
               cropId: input.cropId,
               sowingDate: plotRotation.sowingDate,
-              usage: plotRotation.usage,
+              usage: plotRotation.usage !== undefined ? plotRotation.usage : cropDefaultUsageCode,
               ...farmIdColumnValue,
             }))
           )
@@ -539,6 +563,10 @@ export function cropRotationsApi(rlsDb: RlsDb) {
         }
 
         const resultIds: string[] = [];
+        const defaultUsageCodes = await cropDefaultUsageCodes(
+          tx,
+          input.plots.flatMap((plotPlan) => plotPlan.rotations.map((rotation) => rotation.cropId))
+        );
 
         for (const plotPlan of input.plots) {
           // Check for overlaps among the incoming rotations themselves
@@ -566,7 +594,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
                 fromDate: r.fromDate,
                 toDate: r.toDate,
                 sowingDate: r.sowingDate,
-                usage: r.usage,
+                usage: r.usage !== undefined ? r.usage : (defaultUsageCodes.get(r.cropId) ?? null),
                 ...farmIdColumnValue,
               }))
             )
@@ -645,6 +673,12 @@ export function cropRotationsApi(rlsDb: RlsDb) {
 
           checkRotationDateOrder(updatedRange);
           checkRotationOverlaps(existingRanges, [updatedRange]);
+        }
+
+        // A crop change without the field (older app versions) takes the new crop's default, not the old crop's code
+        if (rotationData.cropId && rotationData.cropId !== currentRotation.cropId && rotationData.usage === undefined) {
+          const defaultUsageCodes = await cropDefaultUsageCodes(tx, [rotationData.cropId]);
+          rotationData.usage = defaultUsageCodes.get(rotationData.cropId) ?? null;
         }
 
         // Update the rotation
