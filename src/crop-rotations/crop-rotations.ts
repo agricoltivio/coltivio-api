@@ -107,7 +107,10 @@ export function findActiveRotationOccurrence(
   rotations: CropRotationWithRecurrence[],
   date: Date
 ): CropRotationWithRecurrenceResult | null {
-  const latestStartFirst = [...rotations].sort((a, b) => b.fromDate.getTime() - a.fromDate.getTime());
+  // the id breaks ties between rotations with the same start, so all callers pick the same one
+  const latestStartFirst = [...rotations].sort(
+    (a, b) => b.fromDate.getTime() - a.fromDate.getTime() || a.id.localeCompare(b.id)
+  );
   for (const rotation of latestStartFirst) {
     const occurrence = expandRecurrence(rotation, date, date).find(
       (candidate) => candidate.fromDate <= date && candidate.toDate >= date
