@@ -1,6 +1,6 @@
-// Creates the seed auth user via the public signup endpoint (no admin JWT
-// needed), captures the generated UUID, then loads seed.sql with that UUID
-// substituted in.
+// Creates the seed auth users via the public signup endpoint (no admin JWT
+// needed), captures the generated UUIDs, then loads supabase/seed/*.sql in name
+// order with those UUIDs substituted for the placeholders.
 //
 // Rewritten from the former seed-auth.sh so the whole `yarn db:reset` chain
 // runs in one command on every platform. The shell version depended on bash +
@@ -9,18 +9,21 @@
 // prerequisite), the Supabase CLI, and psql.
 
 import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DB_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-const PLACEHOLDER_UUID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SIGNUP_URL = "http://127.0.0.1:54321/auth/v1/signup";
-const EMAIL = "farmA@test.ch";
 const PASSWORD = "123456";
+// The seed files reference users by these placeholder UUIDs
+const SEED_USERS = [
+  { email: "farmA@test.ch", placeholderUuid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+  { email: "member@test.ch", placeholderUuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
+];
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
-const seedSqlPath = join(scriptDir, "..", "supabase", "seed.sql");
+const seedDir = join(scriptDir, "..", "supabase", "seed");
 
 function readApiKey() {
   const env = execSync("supabase status -o env", { encoding: "utf8" });
@@ -42,27 +45,40 @@ async function main() {
   }
 
   console.log("Creating auth users...");
-  const response = await fetch(SIGNUP_URL, {
-    method: "POST",
-    headers: { apikey: apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
-  });
-  const body = await response.json();
-  const userId = body?.user?.id;
-  if (!userId) {
-    console.error(
-      `Failed to get user ID from signup response: ${JSON.stringify(body)}`,
-    );
-    process.exit(1);
+  const userIdByPlaceholder = new Map();
+  for (const seedUser of SEED_USERS) {
+    const response = await fetch(SIGNUP_URL, {
+      method: "POST",
+      headers: { apikey: apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: seedUser.email, password: PASSWORD }),
+    });
+    const body = await response.json();
+    const userId = body?.user?.id;
+    if (!userId) {
+      console.error(
+        `Failed to get user ID for ${seedUser.email} from signup response: ${JSON.stringify(body)}`,
+      );
+      process.exit(1);
+    }
+    console.log(`Auth user created: ${seedUser.email} ${userId}`);
+    userIdByPlaceholder.set(seedUser.placeholderUuid, userId);
   }
-  console.log(`Auth user created: ${userId}`);
 
-  console.log("Seeding database...");
-  const sql = readFileSync(seedSqlPath, "utf8").replaceAll(
-    PLACEHOLDER_UUID,
-    userId,
-  );
-  execSync(`psql "${DB_URL}"`, { input: sql, stdio: ["pipe", "inherit", "inherit"] });
+  const seedFiles = readdirSync(seedDir)
+    .filter((fileName) => fileName.endsWith(".sql"))
+    .sort();
+  console.log(`Seeding database (${seedFiles.join(", ")})...`);
+  let sql = seedFiles
+    .map((fileName) => readFileSync(join(seedDir, fileName), "utf8"))
+    .join("\n");
+  for (const [placeholderUuid, userId] of userIdByPlaceholder) {
+    sql = sql.replaceAll(placeholderUuid, userId);
+  }
+  // One transaction, stop at the first error: a broken seed fails loudly instead of half-seeding
+  execSync(`psql "${DB_URL}" -v ON_ERROR_STOP=1 --single-transaction -q`, {
+    input: sql,
+    stdio: ["pipe", "inherit", "inherit"],
+  });
   console.log("Done.");
 }
 

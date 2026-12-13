@@ -1,43 +1,27 @@
 -- =============================================================================
--- Coltivio Local Dev Seed Data
+-- Coltivio Local Dev Seed: farm, plots, members
 -- =============================================================================
 --
--- Test user:
---   farmA@test.ch / 123456 — "Miadi" (federalId: GR3837/ 1/105)
---   Complete farm with all entity types populated.
+-- Files in supabase/seed/ are loaded in name order by scripts/seed-auth.mjs
+-- (part of `yarn db:reset`), in one transaction, with the placeholder user
+-- UUIDs replaced by the real auth user IDs:
+--   aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa → farmA@test.ch / 123456 (owner)
+--   bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb → member@test.ch / 123456 (member)
 --
--- Auth user created by scripts/seed-auth.sh (Supabase Admin API).
--- Profile created by handle_new_user trigger.
+-- Farm "Miadi" (federalId: GR3837/ 1/105): aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01
 --
--- Usage:
---   yarn db:reset
---
--- Switch branches:
---   git checkout <branch>
---   yarn db:reset
+-- Static UUIDs (only for rows other rows reference):
+--   herd:        aa..aa10
+--   ear_tags:    aa..aa30, aa..aa31, aa..aa32
+--   animals:     aa..aa20 (Flora), aa..aa21 (Bella), aa..aa22 (Bruno),
+--                aa..aa23 (Wolke), aa..aa24 (Schnee), aa..aa25 (Alina/calf)
+--   crop_family: aa..aa55;   crops: aa..aa50, aa..aa51
+--   crop_rot:    aa..aa60;   drug: aa..aa70;  treatment: aa..aa71
+--   fertilizer:  aa..aa80;   fert_app: aa..aa81
+--   cpp:         aa..aa90;   cpp_app: aa..aa91
+--   tillage:     aa..aaa0;   harvest: aa..aaa1;  outdoor: aa..aab0
+--   10_animals:  aa..c0xx;   20_fields: aa..d0xx;  30_farm: aa..e0xx
 -- =============================================================================
-
--- =============================================================================
--- Static UUIDs
--- =============================================================================
--- user:       aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
--- farm:       aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01
--- herd:       aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10
--- ear_tags:   aa..aa30, aa..aa31, aa..aa32
--- animals:    aa..aa20 (Flora), aa..aa21 (Bella), aa..aa22 (Bruno),
---             aa..aa23 (Wolke), aa..aa24 (Schnee), aa..aa25 (Alina/calf)
--- crop_family: aa..aa55
--- crops:      aa..aa50, aa..aa51
--- crop_rot:   aa..aa60
--- drug:       aa..aa70
--- treatment:  aa..aa71
--- fertilizer: aa..aa80
--- fert_app:   aa..aa81
--- cpp:        aa..aa90
--- cpp_app:    aa..aa91
--- tillage:    aa..aaa0
--- harvest:    aa..aaa1
--- outdoor:    aa..aab0
 
 -- =============================================================================
 -- 1. Federal Farm Plots (must come first — plots table INSERT...SELECT reads from this)
@@ -211,147 +195,17 @@ SELECT
 FROM federal_farm_plots
 WHERE farm_id = 'GR3837/ 1/105';
 
--- =============================================================================
--- 4. Herd + Animals
--- =============================================================================
 
-INSERT INTO herds (id, farm_id, name)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Milchkühe');
+-- Second test user: member of Miadi with restricted permissions (see 30_farm.sql)
+INSERT INTO farm_members (farm_id, user_id, role)
+VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'member');
 
-INSERT INTO ear_tags (id, farm_id, number) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa30', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'CH 120.0012.3456.7'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'CH 120.0012.3456.8'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa32', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'CH 120.0012.3456.9');
-
--- 2 female cows, 1 bull, 2 sheep
-INSERT INTO animals (id, farm_id, name, type, usage, sex, date_of_birth, registered, ear_tag_id, mother_id, father_id, herd_id) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Flora',  'cow',   'milk',  'female', '2019-03-15', true,  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa30', NULL, NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Bella',  'cow',   'milk',  'female', '2020-05-22', true,  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa31', NULL, NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa22', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Bruno',  'cow',   'other', 'male',   '2018-09-10', true,  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa32', NULL, NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Wolke',  'sheep', 'other', 'female', '2021-04-01', false, NULL, NULL, NULL, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Schnee', 'sheep', 'other', 'female', '2022-03-18', false, NULL, NULL, NULL, NULL);
-
--- Calf: child of Flora (mother) and Bruno (father)
-INSERT INTO animals (id, farm_id, name, type, usage, sex, date_of_birth, registered, mother_id, father_id, herd_id)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa25', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Alina', 'cow', 'milk', 'female', '2024-02-10', false,
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa22', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10');
-
-INSERT INTO herd_memberships (farm_id, animal_id, herd_id, from_date) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', '2019-03-15'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', '2020-05-22'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa22', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', '2018-09-10'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa25', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', '2024-02-10');
-
--- Outdoor schedule (pasture for the herd)
-INSERT INTO outdoor_shedules (id, farm_id, herd_id, start_date, end_date, type, notes)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab0', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', '2025-05-01', '2025-10-15', 'pasture', 'Sommerweide');
+UPDATE profiles SET full_name = 'Anna Bäuerin' WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+UPDATE profiles SET full_name = 'Luca Mitarbeiter' WHERE id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 -- =============================================================================
--- 5. Crops
--- =============================================================================
-
-INSERT INTO crop_families (id, farm_id, name, waiting_time_in_years)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Gräser', 0);
-
-INSERT INTO crops (id, farm_id, name, category, family_id, variety, usage_codes) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Wiesenfuchsschwanz', 'grass', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', NULL, '{611}'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Knaulgras', 'grass', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', 'Dactylis glomerata', '{611,612}');
-
--- =============================================================================
--- 6. Crop rotation, tillage, harvest, fertilizer, crop protection
---    (reference plots by local_id subquery)
--- =============================================================================
-
--- Crop rotation on plot 377
-INSERT INTO crop_rotations (id, farm_id, plot_id, crop_id, sowing_date, from_date, to_date)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa60', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '377' LIMIT 1),
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50',
-  '2025-03-15', '2025-03-15', '2025-10-31');
-
--- Drug
-INSERT INTO drugs (id, farm_id, name, critical_antibiotic, received_from, notes)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa70', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  'Cobactan 2.5%', false, 'Dr. Meier, Tierklinik Engadin', 'Suspension zur Injektion');
-
--- Treatment (for cow Flora)
-INSERT INTO treatments (id, farm_id, drug_id, start_date, end_date, name, notes,
-  drug_dose_unit, drug_dose_value, drug_dose_per_unit, drug_received_from,
-  critical_antibiotic, antibiogram_available,
-  milk_usable_date, meat_usable_date, organs_usable_date, created_by)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa71', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa70',
-  '2025-06-10', '2025-06-13', 'Klauenbehandlung Flora', 'Lahmheit vorne links',
-  'ml', 2.0, 'kg', 'Dr. Meier, Tierklinik Engadin',
-  false, false,
-  '2025-06-17', '2025-06-20', '2025-06-20',
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-
-INSERT INTO animal_treatments (farm_id, animal_id, treatment_id)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa71');
-
--- Fertilizer
-INSERT INTO fertilizers (id, farm_id, name, description, type, unit)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  'Gülle (verdünnt)', 'Rindergülle 1:1 mit Wasser', 'organic', 'l');
-
--- Fertilizer application on plot 377
-INSERT INTO fertilizer_applications (id, farm_id, created_by, plot_id, date, method,
-  unit, amount_per_unit, number_of_units, fertilizer_id, geometry, size)
-SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid,
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid,
-  p.id, '2025-04-20'::date, 'spray'::fertilization_method,
-  'load'::fertilizer_application_unit, 3000.0, 2.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'::uuid,
-  p.geometry, p.size
-FROM plots p
-WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '377'
-LIMIT 1;
-
--- Crop protection product
-INSERT INTO crop_protection_products (id, farm_id, name, unit, description)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa90', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  'Herbizid Simplex', 'l', 'Gegen Blacken und Disteln');
-
--- Crop protection application on plot 534
-INSERT INTO crop_protection_applications (id, farm_id, created_by, plot_id, date_time,
-  product_id, geometry, size, method, unit, amount_per_unit, number_of_units)
-SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa91'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid,
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid,
-  p.id, '2025-05-15 08:00:00'::timestamp,
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa90'::uuid,
-  p.geometry, p.size, 'spraying'::crop_protection_application_method,
-  'load'::crop_protection_application_unit, 1.5, 1.0
-FROM plots p
-WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '534'
-LIMIT 1;
-
--- Tillage on plot 377
-INSERT INTO tillages (id, farm_id, created_by, plot_id, geometry, size,
-  reason, action, date)
-SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa0'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid,
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid,
-  p.id, p.geometry, p.size,
-  'soil_loosening'::tillage_reason, 'harrowing'::tillage_action, '2025-03-10'::date
-FROM plots p
-WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '377'
-LIMIT 1;
-
--- Harvest on plot 377 (1st cut)
-INSERT INTO harvests (id, farm_id, created_by, date, plot_id, crop_id,
-  conservation_method, unit, kilos_per_unit, number_of_units, harvest_count,
-  geometry, size)
-SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid,
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid,
-  '2025-07-15'::date, p.id, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50'::uuid,
-  'dried'::conservation_method, 'square_bale'::harvest_unit, 25.0, 12.0, 1,
-  p.geometry, p.size
-FROM plots p
-WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '377'
-LIMIT 1;
-
-
 -- Moderators
+-- =============================================================================
+
 INSERT INTO wiki_moderators (user_id) VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 INSERT INTO forum_moderators (user_id) VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
