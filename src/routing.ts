@@ -373,6 +373,9 @@ import {
   requestWikiImageSignedUrlEndpoint,
   registerWikiImageEndpoint,
   deleteWikiImageEndpoint,
+  requestWikiAttachmentSignedUrlEndpoint,
+  registerWikiAttachmentEndpoint,
+  deleteWikiAttachmentEndpoint,
   listWikiTagsEndpoint,
   upsertWikiTagEndpoint,
   getMyWikiChangeRequestsEndpoint,
@@ -400,6 +403,9 @@ import {
   requestWikiChangesEndpoint,
   createWikiCategoryEndpoint,
   deleteWikiCategoryEndpoint,
+  getWikiPendingAttachmentsEndpoint,
+  approveWikiAttachmentEndpoint,
+  rejectWikiAttachmentEndpoint,
 } from "./wiki/wiki-moderation.endpoint";
 import {
   createSubscriptionCheckoutEndpoint,
@@ -1237,6 +1243,18 @@ export const routing: Routing = {
         "": registerWikiImageEndpoint,
         byId: {
           ":imageId": deleteWikiImageEndpoint,
+        },
+      },
+      attachments: {
+        signedUrl: requestWikiAttachmentSignedUrlEndpoint,
+        "": registerWikiAttachmentEndpoint,
+        pending: getWikiPendingAttachmentsEndpoint,
+        byId: {
+          ":attachmentId": {
+            "": deleteWikiAttachmentEndpoint,
+            approve: approveWikiAttachmentEndpoint,
+            reject: rejectWikiAttachmentEndpoint,
+          },
         },
       },
       categories: listWikiCategoriesEndpoint,

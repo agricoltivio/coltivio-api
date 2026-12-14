@@ -35,6 +35,12 @@ export const apiErrorCodeSchema = z.enum([
   "crop_rotation_overlap",
   // a recurring crop rotation lasts as long as its interval or longer, so its occurrences overlap each other
   "crop_rotation_recurrence_overlap",
+  // a wiki attachment is not a supported file (JPEG, PNG, WebP, HEIC, PDF, detected from its content) or larger than 10 MB
+  "invalid_attachment",
+  // a wiki entry already has the maximum number of attachments
+  "too_many_attachments",
+  // the wiki entry belongs to another farm
+  "wiki_entry_of_other_farm",
   // the outdoor schedule overlaps another schedule of the same herd
   "outdoor_schedule_overlap",
   // the outdoor schedule override overlaps another override of the same herd

@@ -7,6 +7,7 @@ import {
   wikiChangeRequestStatusSchema,
   wikiChangeRequestTypeSchema,
   wikiCategorySchema,
+  wikiAttachmentStatusSchema,
 } from "../db/schema";
 import { authenticatedEndpointFactory, farmEndpointFactory } from "../endpoint-factory";
 import { captureException } from "@sentry/node";
@@ -48,6 +49,21 @@ export const wikiImageSchema = z.object({
   createdAt: z.string().or(z.date()),
 });
 
+export const wikiAttachmentSchema = z.object({
+  id: z.string(),
+  entryId: z.string(),
+  storagePath: z.string(),
+  // Public URL of the file
+  url: z.string(),
+  fileName: z.string(),
+  contentType: z.string(),
+  sizeBytes: z.number(),
+  // pending: added to a public entry, waits for a moderator (only the entry's farm sees it)
+  status: wikiAttachmentStatusSchema,
+  uploadedBy: z.string().nullable(),
+  createdAt: z.string().or(z.date()),
+});
+
 export const wikiChangeRequestSchema = z.object({
   id: z.string(),
   entryId: z.string().nullable(),
@@ -81,6 +97,8 @@ export const wikiEntrySchema = z.object({
   updatedAt: z.string().or(z.date()),
   translations: z.array(wikiTranslationSchema),
   images: z.array(wikiImageSchema),
+  // New in the response only, older clients ignore it
+  attachments: z.array(wikiAttachmentSchema),
   tags: z.array(wikiEntryTagSchema),
   activeChangeRequest: wikiChangeRequestSchema.nullable(),
 });
@@ -322,6 +340,51 @@ export const deleteWikiImageEndpoint = farmEndpointFactory.build({
   output: z.object({}),
   handler: async ({ input, ctx: { wiki } }) => {
     await wiki.deleteImage(input.imageId);
+    return {};
+  },
+});
+
+// ─── Attachment: request signed upload URL ───────────────────────────────────
+
+export const requestWikiAttachmentSignedUrlEndpoint = farmEndpointFactory.build({
+  method: "post",
+  input: z.object({
+    entryId: z.string().uuid(),
+    // Original file name: its extension decides whether the file may be uploaded
+    fileName: z.string().min(1).max(255),
+  }),
+  output: z.object({
+    signedUrl: z.string(),
+    path: z.string(),
+  }),
+  handler: async ({ input, ctx: { wiki, farmId } }) => {
+    return wiki.requestSignedAttachmentUrl(input.entryId, farmId, input.fileName);
+  },
+});
+
+// ─── Attachment: register after direct upload ────────────────────────────────
+
+export const registerWikiAttachmentEndpoint = farmEndpointFactory.build({
+  method: "post",
+  input: z.object({
+    entryId: z.string().uuid(),
+    storagePath: z.string().min(1),
+    fileName: z.string().min(1).max(255),
+  }),
+  output: wikiAttachmentSchema,
+  handler: async ({ input, ctx: { wiki, user, farmId } }) => {
+    return wiki.registerAttachment(input.entryId, input.storagePath, input.fileName, user.id, farmId);
+  },
+});
+
+// ─── Attachment: delete ──────────────────────────────────────────────────────
+
+export const deleteWikiAttachmentEndpoint = farmEndpointFactory.build({
+  method: "delete",
+  input: z.object({ attachmentId: z.string() }),
+  output: z.object({}),
+  handler: async ({ input, ctx: { wiki } }) => {
+    await wiki.deleteAttachment(input.attachmentId);
     return {};
   },
 });
