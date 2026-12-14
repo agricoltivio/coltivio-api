@@ -22,6 +22,11 @@ const SEED_USERS = [
   { email: "member@test.ch", placeholderUuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
 ];
 
+// Dates in the seed files are written for this year. They are moved by whole years to the
+// current year when loading, so schedules, rotations and the latest field calendar
+// entries stay current. 00_farm.sql (federal plot data) keeps its dates.
+const SEED_BASE_YEAR = 2026;
+
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const seedDir = join(scriptDir, "..", "supabase", "seed");
 
@@ -68,8 +73,25 @@ async function main() {
     .filter((fileName) => fileName.endsWith(".sql"))
     .sort();
   console.log(`Seeding database (${seedFiles.join(", ")})...`);
+  const yearOffset = new Date().getFullYear() - SEED_BASE_YEAR;
   let sql = seedFiles
-    .map((fileName) => readFileSync(join(seedDir, fileName), "utf8"))
+    .map((fileName) => {
+      const fileSql = readFileSync(join(seedDir, fileName), "utf8");
+      if (yearOffset === 0 || fileName === "00_farm.sql") return fileSql;
+      // 'YYYY-MM-DD literals; Feb 29 becomes Feb 28 when the target year has none
+      return fileSql.replace(
+        /'(\d{4})-(\d{2})-(\d{2})/g,
+        (_match, year, month, day) => {
+          const shiftedYear = Number(year) + yearOffset;
+          const isLeapYear =
+            (shiftedYear % 4 === 0 && shiftedYear % 100 !== 0) ||
+            shiftedYear % 400 === 0;
+          const shiftedDay =
+            month === "02" && day === "29" && !isLeapYear ? "28" : day;
+          return `'${shiftedYear}-${month}-${shiftedDay}`;
+        },
+      );
+    })
     .join("\n");
   for (const [placeholderUuid, userId] of userIdByPlaceholder) {
     sql = sql.replaceAll(placeholderUuid, userId);

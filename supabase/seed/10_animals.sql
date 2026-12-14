@@ -36,7 +36,7 @@ VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaab0', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaa
 -- Drug
 INSERT INTO drugs (id, farm_id, name, critical_antibiotic, received_from, notes)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa70', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  'Cobactan 2.5%', false, 'Dr. Meier, Tierklinik Engadin', 'Suspension zur Injektion');
+  'Cobactan 2.5%', false, 'Dr. Meier, Tierarztpraxis Muster', 'Suspension zur Injektion');
 
 -- Treatment (for cow Flora)
 INSERT INTO treatments (id, farm_id, drug_id, start_date, end_date, name, notes,
@@ -46,7 +46,7 @@ INSERT INTO treatments (id, farm_id, drug_id, start_date, end_date, name, notes,
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa71', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa70',
   '2025-06-10', '2025-06-13', 'Klauenbehandlung Flora', 'Lahmheit vorne links',
-  'ml', 2.0, 'kg', 'Dr. Meier, Tierklinik Engadin',
+  'ml', 2.0, 'kg', 'Dr. Meier, Tierarztpraxis Muster',
   false, false,
   '2025-06-17', '2025-06-20', '2025-06-20',
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
@@ -96,9 +96,8 @@ INSERT INTO animal_journal_entries (animal_id, farm_id, title, date, content, cr
 INSERT INTO parasite_checks (id, farm_id, date, method, lab_name, notes, name, created_by) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 35, 'famacha', NULL,
    'Schnee auffällig blass', 'FAMACHA Herbst', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 30, 'fecal_egg_count', 'BGK Labor Herzogenbuchsee',
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 30, 'fecal_egg_count', 'Labor Beispiel',
    'Mischprobe beider Schafe', 'Kotprobe Herbst', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-UPDATE parasite_checks SET previous_check_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac001' WHERE id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac002';
 
 INSERT INTO parasite_check_animals (farm_id, check_id, animal_id, famacha_score) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 2),
@@ -120,15 +119,32 @@ INSERT INTO parasite_fec_results (farm_id, sample_id, parasite_type, count_per_g
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac003', 'coccidia', NULL, 'low'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac003', 'liver_fluke', NULL, 'negative');
 
+-- Re-check two weeks after deworming, linked to the autumn fecal egg count: shows the egg
+-- count reduction per parasite in the comparison
+INSERT INTO parasite_checks (id, farm_id, date, method, lab_name, notes, name, created_by, previous_check_id) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 14, 'fecal_egg_count', 'Labor Beispiel',
+   'Nach Entwurmung', 'Kotprobe Nachkontrolle', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac002');
+INSERT INTO parasite_check_animals (farm_id, check_id, animal_id, famacha_score) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL);
+INSERT INTO parasite_fec_samples (id, farm_id, check_id, label) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'Schafe Mischprobe');
+INSERT INTO parasite_fec_sample_animals (farm_id, sample_id, animal_id) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24');
+INSERT INTO parasite_fec_results (farm_id, sample_id, parasite_type, count_per_gram, grade) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'strongyles', 50, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'haemonchus', 0, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'coccidia', NULL, 'negative'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'liver_fluke', NULL, 'negative');
+
 -- Earlier checks of the sheep (FAMACHA and fecal egg counts over the seasons) and one fecal
 -- egg count of the cows, for the parasite charts, the method chips and the animal type tabs
 INSERT INTO parasite_checks (id, farm_id, date, method, lab_name, notes, name, created_by) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 420, 'famacha', NULL, NULL, 'FAMACHA Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 410, 'fecal_egg_count', 'BGK Labor Herzogenbuchsee', NULL, 'Kotprobe Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 410, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac006', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 330, 'famacha', NULL, 'Nach Entwurmung wieder gut', 'FAMACHA Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 250, 'fecal_egg_count', 'BGK Labor Herzogenbuchsee', NULL, 'Kotprobe Herbst Vorjahr', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 250, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Herbst Vorjahr', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac008', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 180, 'famacha', NULL, NULL, 'FAMACHA Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 120, 'fecal_egg_count', 'BGK Labor Herzogenbuchsee', NULL, 'Kotprobe Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 120, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 90, 'famacha', NULL, NULL, 'FAMACHA Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 60, 'fecal_egg_count', 'Tierarztpraxis', 'Vor dem Alpabzug', 'Kotprobe Kühe', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 

@@ -30,13 +30,13 @@ INSERT INTO farm_journal_entries (farm_id, title, date, content, created_by) VAL
 -- Contacts
 INSERT INTO contacts (id, farm_id, first_name, last_name, street, city, zip, phone, email, preferred_communication, labels) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Sara', 'Caflisch', 'Via Maistra 12', 'St. Moritz', '7500',
-   '+41 79 123 45 67', 'sara.caflisch@example.ch', 'whatsapp', '{Kundin,Patin}'),
+   '+41 79 000 00 67', 'sara.caflisch@example.ch', 'whatsapp', '{Kundin,Patin}'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Marco', 'Rüegg', 'Bahnhofstrasse 3', 'Samedan', '7503',
-   '+41 78 765 43 21', 'marco.rueegg@example.ch', 'email', '{Kunde}'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Restaurant', 'Morteratsch', NULL, 'Pontresina', '7504',
-   '+41 81 842 63 13', 'kueche@morteratsch.example.ch', 'phone', '{Gastro}'),
+   '+41 78 000 00 21', 'marco.rueegg@example.ch', 'email', '{Kunde}'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Restaurant', 'Alpenrose (Beispiel)', NULL, 'Pontresina', '7504',
+   '+41 81 000 00 13', 'kueche@alpenrose.example.ch', 'phone', '{Gastro}'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Dr. Peter', 'Meier', NULL, 'Samedan', '7503',
-   '+41 81 852 11 22', NULL, 'phone', '{Tierarzt}');
+   '+41 81 000 00 22', NULL, 'phone', '{Tierarzt}');
 
 -- Sponsorship: Sara sponsors Bella, first year paid
 INSERT INTO sponsorship_programs (id, farm_id, name, description, yearly_cost) VALUES
@@ -77,7 +77,7 @@ VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaa
 INSERT INTO invoice_settings (farm_id, name, sender_name, street, zip, city, phone, email, iban, bank_name,
   payment_terms_days, intro_text, closing_text)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Hofladen', 'Hof Miadi', 'Chesa Veglia 7', '7504', 'Pontresina',
-  '+41 81 842 00 00', 'hof@miadi.example.ch', 'CH93 0076 2011 6238 5295 7', 'Graubündner Kantonalbank', 30,
+  '+41 81 000 00 00', 'hof@miadi.example.ch', 'CH93 0076 2011 6238 5295 7', 'Graubündner Kantonalbank', 30,
   'Vielen Dank für Ihre Bestellung.', 'Freundliche Grüsse vom Hof Miadi');
 
 -- Tasks: open, assigned, pinned, recurring, with checklist and links, plus one done
@@ -110,7 +110,7 @@ INSERT INTO task_links (farm_id, task_id, link_type, linked_id) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae051', 'treatment', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa71'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae052', 'herd', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae053', 'plot',
-   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '377' LIMIT 1)),
+   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '377' ORDER BY id LIMIT 1)),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae054', 'order', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae041'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae054', 'contact', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae055', 'parasite_check', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac002');

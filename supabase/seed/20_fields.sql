@@ -17,7 +17,7 @@ INSERT INTO crops (id, farm_id, name, category, family_id, variety, usage) VALUE
 -- Crop rotation on plot 377
 INSERT INTO crop_rotations (id, farm_id, plot_id, crop_id, sowing_date, from_date, to_date, usage)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa60', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '377' LIMIT 1),
+  (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '377' ORDER BY id LIMIT 1),
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50',
   '2025-03-15', '2025-03-15', '2025-10-31', 611);
 -- Fertilizer
@@ -35,7 +35,7 @@ SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa81'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aa
   p.geometry, p.size
 FROM plots p
 WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '377'
-LIMIT 1;
+ORDER BY id LIMIT 1;
 
 -- Crop protection product
 INSERT INTO crop_protection_products (id, farm_id, name, unit, description)
@@ -53,7 +53,7 @@ SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa91'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aa
   'load'::crop_protection_application_unit, 1.5, 1.0
 FROM plots p
 WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '534'
-LIMIT 1;
+ORDER BY id LIMIT 1;
 
 -- Tillage on plot 377
 INSERT INTO tillages (id, farm_id, created_by, plot_id, geometry, size,
@@ -64,7 +64,7 @@ SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa0'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aa
   'soil_loosening'::tillage_reason, 'harrowing'::tillage_action, '2025-03-10'::date
 FROM plots p
 WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '377'
-LIMIT 1;
+ORDER BY id LIMIT 1;
 
 -- More tillages over three years and several plots, for the tillage charts (worked area
 -- per month and action) and the action filter
@@ -109,7 +109,7 @@ SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aa
   p.geometry, p.size
 FROM plots p
 WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '377'
-LIMIT 1;
+ORDER BY id LIMIT 1;
 
 -- More crops: cereals and potatoes for the rotation examples
 INSERT INTO crop_families (id, farm_id, name, waiting_time_in_years) VALUES
@@ -139,7 +139,7 @@ FROM (VALUES
 ) AS sowing(local_id, date, crop_id, seed_id, amount, notes)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
-  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = sowing.local_id LIMIT 1
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = sowing.local_id ORDER BY id LIMIT 1
 ) p ON true;
 
 -- More field calendar entries over three years, several plots and products, so the
@@ -174,7 +174,7 @@ FROM (VALUES
 ) AS fa(local_id, date, method, unit, amount_per_unit, number_of_units, fertilizer_id)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
-  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = fa.local_id LIMIT 1
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = fa.local_id ORDER BY id LIMIT 1
 ) p ON true;
 
 INSERT INTO crop_protection_products (id, farm_id, name, unit, description) VALUES
@@ -201,7 +201,7 @@ FROM (VALUES
 ) AS cp(local_id, date_time, product_id, method, unit, amount_per_unit, number_of_units)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
-  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = cp.local_id LIMIT 1
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = cp.local_id ORDER BY id LIMIT 1
 ) p ON true;
 
 -- Harvests: grass cuts per year (hay as square bales, silage as round bales), wheat as a
@@ -230,7 +230,7 @@ FROM (VALUES
 ) AS h(local_id, date, crop_id, conservation_method, unit, kilos_per_unit, number_of_units, harvest_count)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
-  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = h.local_id LIMIT 1
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = h.local_id ORDER BY id LIMIT 1
 ) p ON true;
 
 -- Sowings of the earlier years (same base amount formula as above)
@@ -246,7 +246,7 @@ FROM (VALUES
 ) AS sowing(local_id, date, crop_id, seed_id, amount)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
-  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = sowing.local_id LIMIT 1
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = sowing.local_id ORDER BY id LIMIT 1
 ) p ON true;
 
 -- The grass rotation on plot 377 repeats yearly; winter wheat on plot 2021
@@ -255,7 +255,7 @@ VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaa
 
 INSERT INTO crop_rotations (farm_id, plot_id, crop_id, sowing_date, from_date, to_date, usage)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
-  (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2021' LIMIT 1),
+  (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2021' ORDER BY id LIMIT 1),
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010', '2026-10-08', '2026-10-01', '2027-07-31', 513);
 
 -- Draft rotation plan for next year: wheat after wheat is flagged, potatoes every 4 years
@@ -264,9 +264,9 @@ VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad030', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaa
 
 INSERT INTO crop_rotation_draft_plan_plots (id, farm_id, draft_plan_id, plot_id) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad031', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad030',
-   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2021' LIMIT 1)),
+   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2021' ORDER BY id LIMIT 1)),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad032', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad030',
-   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2056' LIMIT 1));
+   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2056' ORDER BY id LIMIT 1));
 
 INSERT INTO crop_rotation_draft_plan_entries (farm_id, draft_plan_plot_id, crop_id, sowing_date, from_date, to_date,
   recurrence_interval, recurrence_until, usage) VALUES
@@ -292,7 +292,7 @@ FROM (VALUES
   ('2021', 'Weizen aufgelaufen', CURRENT_DATE - 40, 'Gleichmässig aufgelaufen, keine Lücken.', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid)
 ) AS entry(local_id, title, date, content, created_by)
 JOIN LATERAL (
-  SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = entry.local_id LIMIT 1
+  SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = entry.local_id ORDER BY id LIMIT 1
 ) p ON true;
 
 -- Presets for the "add" flows
