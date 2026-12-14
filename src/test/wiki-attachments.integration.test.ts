@@ -381,3 +381,58 @@ describe("Wiki attachments — publishing and moderation", () => {
     expect((await getEntry(otherJwt, publicEntryId)).attachments).toHaveLength(1);
   });
 });
+
+describe("Wiki inline images — access", () => {
+  beforeEach(cleanDb);
+
+  async function uploadImage(jwt: string, entryId: string) {
+    const storagePath = `${entryId}/${crypto.randomUUID()}.png`;
+    await putInStorage(storagePath, PNG);
+    const res = await request("POST", "/v1/wiki/images", { entryId, storagePath }, jwt);
+    expect(res.status).toBe(200);
+    return { ...((await res.json()) as { data: { id: string } }).data, storagePath };
+  }
+
+  it("another farm can't delete an inline image of a public entry (row and file stay)", async () => {
+    const { jwt: ownerJwt } = await createUserWithFarm({});
+    const { jwt: otherJwt } = await createUserWithFarm({}, "other@test.com");
+    const cat = await seedCategory();
+    const entry = await createEntry(ownerJwt, cat.id);
+    const image = await uploadImage(ownerJwt, entry.id);
+    const { publicEntryId } = await publish(ownerJwt, entry.id);
+    const publicImage = await getAdminDb().query.wikiEntryImages.findFirst({ where: { entryId: publicEntryId } });
+
+    const res = await request("DELETE", `/v1/wiki/images/byId/${publicImage!.id}`, undefined, otherJwt);
+    expect(res.status).toBe(200);
+    expect(await getAdminDb().query.wikiEntryImages.findFirst({ where: { id: publicImage!.id } })).toBeDefined();
+    expect(await existsInStorage(image.storagePath)).toBe(true);
+  });
+
+  it("deleting an inline image of the private entry keeps the file the public copy uses", async () => {
+    const { jwt: ownerJwt } = await createUserWithFarm({});
+    const cat = await seedCategory();
+    const entry = await createEntry(ownerJwt, cat.id);
+    const image = await uploadImage(ownerJwt, entry.id);
+    await publish(ownerJwt, entry.id);
+
+    const res = await request("DELETE", `/v1/wiki/images/byId/${image.id}`, undefined, ownerJwt);
+    expect(res.status).toBe(200);
+    expect(await getAdminDb().query.wikiEntryImages.findFirst({ where: { id: image.id } })).toBeUndefined();
+    expect(await existsInStorage(image.storagePath)).toBe(true);
+  });
+
+  it("refuses to register a file in the attachment folder as inline image", async () => {
+    const { jwt } = await createUserWithFarm({});
+    const cat = await seedCategory();
+    const entry = await createEntry(jwt, cat.id);
+    await putInStorage(`${entry.id}/attachments/a.png`, PNG);
+
+    const res = await request(
+      "POST",
+      "/v1/wiki/images",
+      { entryId: entry.id, storagePath: `${entry.id}/attachments/a.png` },
+      jwt
+    );
+    await expectCode(res, 400, "invalid_image_reference");
+  });
+});

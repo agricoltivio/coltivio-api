@@ -464,9 +464,14 @@ export function wikiApi(db: RlsDb) {
       farmId: string
     ): Promise<{ id: string; publicUrl: string }> {
       // Ensure the storage path is scoped to this entry's folder to prevent
-      // a user from registering paths that belong to other entries
-      if (!storagePath.startsWith(`${entryId}/`)) {
-        throw new Error("Invalid storage path for this entry");
+      // a user from registering paths that belong to other entries, and not in its attachment folder:
+      // an attachment's file registered as inline image would be removed with that image
+      if (
+        !storagePath.startsWith(`${entryId}/`) ||
+        storagePath.startsWith(`${entryId}/attachments/`) ||
+        storagePath.includes("..")
+      ) {
+        throw new CodedError("invalid_image_reference", "Invalid storage path for this entry");
       }
 
       // If the entry already exists, verify it belongs to the caller's farm
@@ -483,20 +488,23 @@ export function wikiApi(db: RlsDb) {
       return { id: image.id, publicUrl: data.publicUrl };
     },
 
-    // Delete an image from storage and remove the DB row (RLS enforces ownership via entry)
+    // Delete an image of the farm's own entry (RLS: entry farm only). The file stays while another image row uses
+    // it (the public copy of an approved entry shares the file with its private source).
     async deleteImage(imageId: string): Promise<void> {
-      return db.rls(async (tx) => {
-        const image = await tx.query.wikiEntryImages.findFirst({
-          where: { id: imageId },
-        });
-
-        if (!image) return;
-
-        await tx.delete(wikiEntryImages).where(eq(wikiEntryImages.id, imageId));
-
-        // Best-effort storage removal; orphan cleanup job handles stragglers
-        await wikiStorage.remove([image.storagePath]);
+      const storagePath = await db.rls(async (tx) => {
+        const image = await tx.query.wikiEntryImages.findFirst({ where: { id: imageId } });
+        if (!image) return undefined;
+        const deleted = await tx
+          .delete(wikiEntryImages)
+          .where(eq(wikiEntryImages.id, imageId))
+          .returning({ id: wikiEntryImages.id });
+        // Readable but not deletable (another farm's public entry): nothing deleted, the file stays too
+        return deleted.length > 0 ? image.storagePath : undefined;
       });
+      if (!storagePath) return;
+      const sharing = await db.admin.query.wikiEntryImages.findFirst({ where: { storagePath } });
+      // Best-effort storage removal; orphan cleanup job handles stragglers
+      if (!sharing) await wikiStorage.remove([storagePath]);
     },
 
     // Signed upload URL for an attachment, same pre-upload flow as the inline images: the entry may not exist yet,

@@ -2676,13 +2676,23 @@ export const wikiEntryImages = pgTable.withRLS(
   },
   (table) => [
     index("wiki_entry_images_entry_id_idx").on(table.entryId),
+    // Read: images of published public entries and of the farm's own entries
     pgPolicy("follow entry access for images", {
       as: "permissive",
       to: authenticatedRole,
+      for: "select",
       using: sql`
         EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.status = 'published'::wiki_entry_status AND we.visibility = 'public'::wiki_visibility)
         OR EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))
       `,
+    }),
+    // Write: only the entry's farm. Separate from the read policy, whose public branch otherwise also allowed other
+    // farms to update and delete images of public entries.
+    pgPolicy("entry farm manages images", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "all",
+      using: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
       withCheck: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
     }),
   ]
