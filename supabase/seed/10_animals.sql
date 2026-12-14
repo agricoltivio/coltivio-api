@@ -122,66 +122,66 @@ INSERT INTO parasite_fec_results (farm_id, sample_id, parasite_type, count_per_g
 -- Re-check two weeks after deworming, linked to the autumn fecal egg count: shows the egg
 -- count reduction per parasite in the comparison
 INSERT INTO parasite_checks (id, farm_id, date, method, lab_name, notes, name, created_by, previous_check_id) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 14, 'fecal_egg_count', 'Labor Beispiel',
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 14, 'fecal_egg_count', 'Labor Beispiel',
    'Nach Entwurmung', 'Kotprobe Nachkontrolle', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac002');
 INSERT INTO parasite_check_animals (farm_id, check_id, animal_id, famacha_score) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL);
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9016', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL);
 INSERT INTO parasite_fec_samples (id, farm_id, check_id, label) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac016', 'Schafe Mischprobe');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9016', 'Schafe Mischprobe');
 INSERT INTO parasite_fec_sample_animals (farm_id, sample_id, animal_id) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9017', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24');
 INSERT INTO parasite_fec_results (farm_id, sample_id, parasite_type, count_per_gram, grade) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'strongyles', 50, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'haemonchus', 0, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'coccidia', NULL, 'negative'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac017', 'liver_fluke', NULL, 'negative');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9017', 'strongyles', 50, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9017', 'haemonchus', 0, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9017', 'coccidia', NULL, 'negative'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9017', 'liver_fluke', NULL, 'negative');
 
 -- Earlier checks of the sheep (FAMACHA and fecal egg counts over the seasons) and one fecal
 -- egg count of the cows, for the parasite charts, the method chips and the animal type tabs
 INSERT INTO parasite_checks (id, farm_id, date, method, lab_name, notes, name, created_by) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 420, 'famacha', NULL, NULL, 'FAMACHA Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 410, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac006', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 330, 'famacha', NULL, 'Nach Entwurmung wieder gut', 'FAMACHA Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 250, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Herbst Vorjahr', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac008', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 180, 'famacha', NULL, NULL, 'FAMACHA Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 120, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 90, 'famacha', NULL, NULL, 'FAMACHA Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 60, 'fecal_egg_count', 'Tierarztpraxis', 'Vor dem Alpabzug', 'Kotprobe Kühe', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 420, 'famacha', NULL, NULL, 'FAMACHA Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 410, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9006', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 330, 'famacha', NULL, 'Nach Entwurmung wieder gut', 'FAMACHA Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 250, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Herbst Vorjahr', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9008', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 180, 'famacha', NULL, NULL, 'FAMACHA Frühling', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 120, 'fecal_egg_count', 'Labor Beispiel', NULL, 'Kotprobe Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 90, 'famacha', NULL, NULL, 'FAMACHA Sommer', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', CURRENT_DATE - 60, 'fecal_egg_count', 'Tierarztpraxis', 'Vor dem Alpabzug', 'Kotprobe Kühe', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 
 INSERT INTO parasite_check_animals (farm_id, check_id, animal_id, famacha_score) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 2), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 3),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac006', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 1), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac006', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 2),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac008', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 2), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac008', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 2),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 3), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 4),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', NULL);
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 2), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9004', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 3),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9005', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9006', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 1), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9006', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 2),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9007', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9008', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 2), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9008', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 2),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9009', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23', 3), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24', 4),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20', NULL), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21', NULL);
 
 INSERT INTO parasite_fec_samples (id, farm_id, check_id, label) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac005', 'Schafe Mischprobe'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac007', 'Schafe Mischprobe'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac009', 'Schafe Mischprobe'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac011', 'Kühe Mischprobe');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9005', 'Schafe Mischprobe'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9007', 'Schafe Mischprobe'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9009', 'Schafe Mischprobe'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9011', 'Kühe Mischprobe');
 
 INSERT INTO parasite_fec_sample_animals (farm_id, sample_id, animal_id) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9012', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9013', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa23'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9014', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa24'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa20'), ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9015', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa21');
 
 INSERT INTO parasite_fec_results (farm_id, sample_id, parasite_type, count_per_gram, grade) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac012', 'strongyles', 300, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac012', 'haemonchus', 150, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac012', 'coccidia', NULL, 'medium'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac013', 'strongyles', 1200, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac013', 'haemonchus', 650, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac013', 'coccidia', NULL, 'low'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac014', 'strongyles', 500, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac014', 'haemonchus', 200, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac014', 'coccidia', NULL, 'negative'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac015', 'strongyles', 150, NULL),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaac015', 'liver_fluke', NULL, 'low');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9012', 'strongyles', 300, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9012', 'haemonchus', 150, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9012', 'coccidia', NULL, 'medium'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9013', 'strongyles', 1200, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9013', 'haemonchus', 650, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9013', 'coccidia', NULL, 'low'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9014', 'strongyles', 500, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9014', 'haemonchus', 200, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9014', 'coccidia', NULL, 'negative'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9015', 'strongyles', 150, NULL),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa9015', 'liver_fluke', NULL, 'low');
 
 -- Meadows near the farm; one archived (no schedules on it, as archiving requires)
 INSERT INTO meadows (id, farm_id, name, geometry, size, additional_notes, archived_at)

@@ -22,10 +22,15 @@ const SEED_USERS = [
   { email: "member@test.ch", placeholderUuid: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
 ];
 
-// Dates in the seed files are written for this year. They are moved by whole years to the
-// current year when loading, so schedules, rotations and the latest field calendar
-// entries stay current. 00_farm.sql (federal plot data) keeps its dates.
+// Dates in the seed files are written as seen on SEED_REFERENCE_DAY of this year (end of
+// the 2026 season, winter ahead). When loading they are moved by whole years to the last
+// such day that has passed, so the season is complete and the winter schedules and coming
+// rotations are current; the data is up to a year old. 00_farm.sql (federal plot data)
+// keeps its dates.
 const SEED_BASE_YEAR = 2026;
+// November 15 (month is zero based)
+const SEED_REFERENCE_MONTH = 10;
+const SEED_REFERENCE_DAY = 15;
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const seedDir = join(scriptDir, "..", "supabase", "seed");
@@ -73,7 +78,12 @@ async function main() {
     .filter((fileName) => fileName.endsWith(".sql"))
     .sort();
   console.log(`Seeding database (${seedFiles.join(", ")})...`);
-  const yearOffset = new Date().getFullYear() - SEED_BASE_YEAR;
+  const now = new Date();
+  const referenceDayPassed =
+    now >=
+    new Date(now.getFullYear(), SEED_REFERENCE_MONTH, SEED_REFERENCE_DAY);
+  const yearOffset =
+    now.getFullYear() - SEED_BASE_YEAR - (referenceDayPassed ? 0 : 1);
   let sql = seedFiles
     .map((fileName) => {
       const fileSql = readFileSync(join(seedDir, fileName), "utf8");

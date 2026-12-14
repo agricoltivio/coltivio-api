@@ -146,8 +146,8 @@ JOIN LATERAL (
 -- measure pages have something to show in the chips, the chart carousel and the year
 -- comparison. "amount_per_hectare" entries store the treated hectares as number of units.
 INSERT INTO fertilizers (id, farm_id, name, description, type, unit) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Mist', 'Rindermist, gelagert', 'organic', 'kg'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Ammonsalpeter', '27.5 % N', 'mineral', 'kg');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Mist', 'Rindermist, gelagert', 'organic', 'kg'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Ammonsalpeter', '27.5 % N', 'mineral', 'kg');
 
 INSERT INTO fertilizer_applications (farm_id, created_by, plot_id, date, method,
   unit, amount_per_unit, number_of_units, fertilizer_id, geometry, size)
@@ -159,18 +159,18 @@ FROM (VALUES
   ('377',  '2024-03-25', 'trailing_hose', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
   ('377',  '2024-06-20', 'trailing_hose', 'load',               3000.0, 2.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
   ('2064', '2024-04-10', 'splash_plate',  'load',               3000.0, 2.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
-  ('534',  '2024-11-05', 'spread',        'load',               4000.0, 4.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001'),
-  ('381',  '2024-03-20', 'spread',        'amount_per_hectare', 150.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002'),
+  ('534',  '2024-11-05', 'spread',        'load',               4000.0, 4.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf001'),
+  ('381',  '2024-03-20', 'spread',        'amount_per_hectare', 150.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf002'),
   ('377',  '2025-07-25', 'trailing_hose', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
   ('2064', '2025-04-02', 'trailing_shoe', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
-  ('534',  '2025-03-15', 'spread',        'load',               4000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001'),
-  ('381',  '2025-03-28', 'spread',        'amount_per_hectare', 120.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002'),
-  ('381',  '2025-05-05', 'spread',        'amount_per_hectare', 80.0,   NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002'),
+  ('534',  '2025-03-15', 'spread',        'load',               4000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf001'),
+  ('381',  '2025-03-28', 'spread',        'amount_per_hectare', 120.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf002'),
+  ('381',  '2025-05-05', 'spread',        'amount_per_hectare', 80.0,   NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf002'),
   ('377',  '2026-03-30', 'trailing_hose', 'load',               3000.0, 4.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
   ('377',  '2026-06-12', 'trailing_hose', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
   ('2064', '2026-05-20', 'trailing_shoe', 'load',               3000.0, 2.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
-  ('7003', '2026-04-01', 'spread',        'load',               4000.0, 5.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001'),
-  ('381',  '2026-03-22', 'spread',        'amount_per_hectare', 140.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002')
+  ('7003', '2026-04-01', 'spread',        'load',               4000.0, 5.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf001'),
+  ('381',  '2026-03-22', 'spread',        'amount_per_hectare', 140.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf002')
 ) AS fa(local_id, date, method, unit, amount_per_unit, number_of_units, fertilizer_id)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
@@ -178,8 +178,8 @@ JOIN LATERAL (
 ) p ON true;
 
 INSERT INTO crop_protection_products (id, farm_id, name, unit, description) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Kupfer', 'kg', 'Gegen Krautfäule'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Schneckenkörner', 'kg', 'Eisen-III-Phosphat');
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Kupfer', 'kg', 'Gegen Krautfäule'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Schneckenkörner', 'kg', 'Eisen-III-Phosphat');
 
 INSERT INTO crop_protection_applications (farm_id, created_by, plot_id, date_time,
   product_id, geometry, size, method, unit, amount_per_unit, number_of_units)
@@ -189,15 +189,15 @@ SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aa
   CASE WHEN cp.unit = 'amount_per_hectare' THEN p.size / 10000.0 ELSE cp.number_of_units END
 FROM (VALUES
   ('534',  '2024-05-20 07:30:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa90', 'spraying',     'load',               1.5, 1.0),
-  ('7003', '2024-07-02 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.0, NULL),
-  ('7003', '2024-07-16 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.0, NULL),
-  ('536',  '2024-04-25 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 5.0, NULL),
-  ('7003', '2025-06-28 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.5, NULL),
-  ('536',  '2025-05-02 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 4.0, NULL),
-  ('536',  '2025-09-10 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 4.0, NULL),
+  ('7003', '2024-07-02 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf010', 'spraying',     'amount_per_hectare', 2.0, NULL),
+  ('7003', '2024-07-16 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf010', 'spraying',     'amount_per_hectare', 2.0, NULL),
+  ('536',  '2024-04-25 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf011', 'broadcasting', 'amount_per_hectare', 5.0, NULL),
+  ('7003', '2025-06-28 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf010', 'spraying',     'amount_per_hectare', 2.5, NULL),
+  ('536',  '2025-05-02 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf011', 'broadcasting', 'amount_per_hectare', 4.0, NULL),
+  ('536',  '2025-09-10 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf011', 'broadcasting', 'amount_per_hectare', 4.0, NULL),
   ('534',  '2026-05-10 07:30:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa90', 'spraying',     'load',               1.5, 2.0),
-  ('7003', '2026-07-05 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.0, NULL),
-  ('536',  '2026-04-28 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 5.0, NULL)
+  ('7003', '2026-07-05 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf010', 'spraying',     'amount_per_hectare', 2.0, NULL),
+  ('536',  '2026-04-28 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaf011', 'broadcasting', 'amount_per_hectare', 5.0, NULL)
 ) AS cp(local_id, date_time, product_id, method, unit, amount_per_unit, number_of_units)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
@@ -260,7 +260,7 @@ VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
 
 -- Draft rotation plan for next year: wheat after wheat is flagged, potatoes every 4 years
 INSERT INTO crop_rotation_draft_plans (id, farm_id, name)
-VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad030', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Fruchtfolge 2027');
+VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad030', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Fruchtfolge nächstes Jahr');
 
 INSERT INTO crop_rotation_draft_plan_plots (id, farm_id, draft_plan_id, plot_id) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad031', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad030',

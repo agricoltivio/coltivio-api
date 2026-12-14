@@ -216,6 +216,6 @@ $md$, user_id, now() - interval '1 day');
   INSERT INTO wiki_entries (id, status, visibility, created_by, farm_id, category_id, created_at, updated_at)
   VALUES (entry_id, 'draft', 'private', user_id, farm_id, cat_crops, now() - interval '1 day', now() - interval '1 day');
   INSERT INTO wiki_entry_translations (id, entry_id, locale, title, body, updated_by, updated_at) VALUES
-  (gen_random_uuid(), entry_id, 'de', 'Saatgut-Bestellung 2027', '', user_id, now() - interval '1 day');
+  (gen_random_uuid(), entry_id, 'de', 'Saatgut-Bestellung nächstes Jahr', '', user_id, now() - interval '1 day');
 END $$;
 
