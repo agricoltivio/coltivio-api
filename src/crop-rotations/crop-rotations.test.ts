@@ -46,6 +46,7 @@ function makeRotation(overrides: {
     sowingDate: null,
     fromDate: overrides.fromDate,
     toDate: overrides.toDate,
+    usage: null,
     crop: {
       id: "crop-1",
       farmId: "farm-1",
@@ -55,7 +56,7 @@ function makeRotation(overrides: {
       family: null,
       variety: null,
       waitingTimeInYears: null,
-      usageCodes: [],
+      usage: null,
       additionalNotes: null,
     },
     recurrence: overrides.recurrence ?? null,

@@ -25,7 +25,7 @@ export const plotSchema = z.object({
 const createPlotSchema = z.object({
   name: z.string(),
   localId: z.string().optional(),
-  usage: z.number().optional(),
+  usage: z.number().int().optional(),
   additionalUsages: z.string().optional(),
   cuttingDate: ez.dateIn().nullable().optional(),
   geometry: multiPolygonSchema,
@@ -36,7 +36,8 @@ const createPlotSchema = z.object({
 const updatePlotSchema = z.object({
   name: z.string().optional(),
   localId: z.string().optional(),
-  usage: z.number().optional(),
+  // older app versions: written onto the crop rotation covering today (see updatePlot)
+  usage: z.number().int().optional(),
   additionalUsages: z.string().optional(),
   cuttingDate: ez.dateIn().nullable().optional(),
   geometry: multiPolygonSchema.optional(),
@@ -83,8 +84,8 @@ export const createPlotEndpoint = plotsWrite.build({
   method: "post",
   input: createPlotSchema,
   output: plotSchema,
-  handler: async ({ input, ctx: { plots } }) => {
-    return plots.createPlot(input);
+  handler: async ({ input, ctx: { plots, farmId } }) => {
+    return plots.createPlot(farmId, input);
   },
 });
 
@@ -223,7 +224,9 @@ const mergePlotsInputSchema = z.discriminatedUnion("strategy", [
     plotIds: z.array(z.string()).min(2),
     name: z.string(),
     localId: z.string().optional(),
-    usage: z.number().optional(),
+    // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds
+    primaryPlotId: z.string().optional(),
+    usage: z.number().int().optional(),
     additionalUsages: z.string().optional(),
     cuttingDate: ez.dateIn().nullable().optional(),
     additionalNotes: z.string().optional(),
@@ -233,7 +236,9 @@ const mergePlotsInputSchema = z.discriminatedUnion("strategy", [
     plotIds: z.array(z.string()).min(2),
     name: z.string(),
     localId: z.string().optional(),
-    usage: z.number().optional(),
+    // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds
+    primaryPlotId: z.string().optional(),
+    usage: z.number().int().optional(),
     additionalUsages: z.string().optional(),
     cuttingDate: ez.dateIn().nullable().optional(),
     additionalNotes: z.string().optional(),
@@ -244,13 +249,13 @@ export const mergePlotsEndpoint = plotsWrite.build({
   method: "post",
   input: mergePlotsInputSchema,
   output: plotSchema,
-  handler: async ({ input, ctx: { plots } }) => {
+  handler: async ({ input, ctx: { plots, farmId } }) => {
     if (input.strategy === "keep_reference") {
       const { strategy, plotIds, archiveReference, ...plotData } = input;
-      return plots.mergePlots(plotIds, plotData, { strategy, archiveReference });
+      return plots.mergePlots(farmId, plotIds, plotData, { strategy, archiveReference });
     }
     const { strategy, plotIds, ...plotData } = input;
-    return plots.mergePlots(plotIds, plotData, { strategy });
+    return plots.mergePlots(farmId, plotIds, plotData, { strategy });
   },
 });
 

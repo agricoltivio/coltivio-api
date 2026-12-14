@@ -31,7 +31,7 @@ export type TillageUpdateInput = Partial<
 
 export type Tillage = typeof tillages.$inferSelect & {
   geometry: MultiPolygon;
-  plot: Omit<Plot, "currentCropRotation" | "geometry">;
+  plot: Omit<Plot, "currentCropRotation" | "geometry" | "usage">;
 };
 
 export function tillagesApi(rlsDb: RlsDb) {

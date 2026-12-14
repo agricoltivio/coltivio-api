@@ -12,7 +12,7 @@ export type HarvestPresetUpdateInput = Partial<HarvestPresetCreateInput>;
 export type Harvest = Omit<typeof tables.harvests.$inferSelect, "geometry"> & {
   geometry: MultiPolygon;
   crop: typeof tables.crops.$inferSelect;
-  plot: Omit<Plot, "currentCropRotation">;
+  plot: Omit<Plot, "currentCropRotation" | "usage">;
 };
 
 export type HarvestCreateInput = {
