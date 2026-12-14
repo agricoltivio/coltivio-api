@@ -66,6 +66,38 @@ FROM plots p
 WHERE p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = '377'
 LIMIT 1;
 
+-- More tillages over three years and several plots, for the tillage charts (worked area
+-- per month and action) and the action filter
+INSERT INTO tillages (farm_id, created_by, plot_id, geometry, size, reason, action, custom_action, date)
+SELECT DISTINCT ON (t.local_id, t.date, t.action)
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid,
+  p.id, p.geometry, p.size,
+  t.reason::tillage_reason, t.action::tillage_action, t.custom_action, t.date::date
+FROM (VALUES
+  ('534',  'soil_loosening', 'plowing',        NULL,       '2024-04-02'),
+  ('534',  'soil_loosening', 'harrowing',      NULL,       '2024-04-15'),
+  ('534',  'weed_control',   'hoeing',         NULL,       '2024-06-10'),
+  ('381',  'soil_loosening', 'plowing',        NULL,       '2024-10-20'),
+  ('536',  'weed_control',   'weed_harrowing', NULL,       '2024-05-05'),
+  ('534',  'soil_loosening', 'plowing',        NULL,       '2025-03-28'),
+  ('381',  'soil_loosening', 'harrowing',      NULL,       '2025-04-08'),
+  ('381',  'soil_loosening', 'rolling',        NULL,       '2025-04-10'),
+  ('536',  'weed_control',   'weed_harrowing', NULL,       '2025-05-12'),
+  ('536',  'weed_control',   'weed_harrowing', NULL,       '2025-05-26'),
+  ('534',  'weed_control',   'hoeing',         NULL,       '2025-06-18'),
+  ('7003', 'other',          'custom',         'Mulchen',  '2025-08-30'),
+  ('377',  'soil_loosening', 'plowing',        NULL,       '2025-10-15'),
+  ('7003', 'soil_loosening', 'plowing',        NULL,       '2026-03-25'),
+  ('7003', 'soil_loosening', 'harrowing',      NULL,       '2026-04-06'),
+  ('534',  'soil_loosening', 'rotavating',     NULL,       '2026-04-12'),
+  ('536',  'weed_control',   'weed_harrowing', NULL,       '2026-05-08'),
+  ('381',  'weed_control',   'hoeing',         NULL,       '2026-06-02'),
+  ('534',  'weed_control',   'flame_weeding',  NULL,       '2026-06-20'),
+  ('377',  'other',          'custom',         'Mulchen',  '2026-09-05')
+) AS t(local_id, reason, action, custom_action, date)
+JOIN plots p ON p.farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND p.local_id = t.local_id
+ORDER BY t.local_id, t.date, t.action, p.id;
+
 -- Harvest on plot 377 (1st cut)
 INSERT INTO harvests (id, farm_id, created_by, date, plot_id, crop_id,
   conservation_method, unit, kilos_per_unit, number_of_units, harvest_count,
@@ -105,6 +137,113 @@ FROM (VALUES
   ('2064', '2026-04-18'::date, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad020'::uuid, 25.0, 'Übersaat nach Mäuseschaden'),
   ('2021', '2026-10-08'::date, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad021'::uuid, 180.0, NULL)
 ) AS sowing(local_id, date, crop_id, seed_id, amount, notes)
+JOIN LATERAL (
+  SELECT id, geometry, size FROM plots
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = sowing.local_id LIMIT 1
+) p ON true;
+
+-- More field calendar entries over three years, several plots and products, so the
+-- measure pages have something to show in the chips, the chart carousel and the year
+-- comparison. "amount_per_hectare" entries store the treated hectares as number of units.
+INSERT INTO fertilizers (id, farm_id, name, description, type, unit) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Mist', 'Rindermist, gelagert', 'organic', 'kg'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Ammonsalpeter', '27.5 % N', 'mineral', 'kg');
+
+INSERT INTO fertilizer_applications (farm_id, created_by, plot_id, date, method,
+  unit, amount_per_unit, number_of_units, fertilizer_id, geometry, size)
+SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid, p.id, fa.date::date, fa.method::fertilization_method,
+  fa.unit::fertilizer_application_unit, fa.amount_per_unit,
+  CASE WHEN fa.unit = 'amount_per_hectare' THEN p.size / 10000.0 ELSE fa.number_of_units END,
+  fa.fertilizer_id::uuid, p.geometry, p.size
+FROM (VALUES
+  ('377',  '2024-03-25', 'trailing_hose', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('377',  '2024-06-20', 'trailing_hose', 'load',               3000.0, 2.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('2064', '2024-04-10', 'splash_plate',  'load',               3000.0, 2.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('534',  '2024-11-05', 'spread',        'load',               4000.0, 4.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001'),
+  ('381',  '2024-03-20', 'spread',        'amount_per_hectare', 150.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002'),
+  ('377',  '2025-07-25', 'trailing_hose', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('2064', '2025-04-02', 'trailing_shoe', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('534',  '2025-03-15', 'spread',        'load',               4000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001'),
+  ('381',  '2025-03-28', 'spread',        'amount_per_hectare', 120.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002'),
+  ('381',  '2025-05-05', 'spread',        'amount_per_hectare', 80.0,   NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002'),
+  ('377',  '2026-03-30', 'trailing_hose', 'load',               3000.0, 4.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('377',  '2026-06-12', 'trailing_hose', 'load',               3000.0, 3.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('2064', '2026-05-20', 'trailing_shoe', 'load',               3000.0, 2.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80'),
+  ('7003', '2026-04-01', 'spread',        'load',               4000.0, 5.0, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae001'),
+  ('381',  '2026-03-22', 'spread',        'amount_per_hectare', 140.0,  NULL, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae002')
+) AS fa(local_id, date, method, unit, amount_per_unit, number_of_units, fertilizer_id)
+JOIN LATERAL (
+  SELECT id, geometry, size FROM plots
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = fa.local_id LIMIT 1
+) p ON true;
+
+INSERT INTO crop_protection_products (id, farm_id, name, unit, description) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Kupfer', 'kg', 'Gegen Krautfäule'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Schneckenkörner', 'kg', 'Eisen-III-Phosphat');
+
+INSERT INTO crop_protection_applications (farm_id, created_by, plot_id, date_time,
+  product_id, geometry, size, method, unit, amount_per_unit, number_of_units)
+SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid, p.id, cp.date_time::timestamp, cp.product_id::uuid, p.geometry, p.size,
+  cp.method::crop_protection_application_method, cp.unit::crop_protection_application_unit,
+  cp.amount_per_unit,
+  CASE WHEN cp.unit = 'amount_per_hectare' THEN p.size / 10000.0 ELSE cp.number_of_units END
+FROM (VALUES
+  ('534',  '2024-05-20 07:30:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa90', 'spraying',     'load',               1.5, 1.0),
+  ('7003', '2024-07-02 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.0, NULL),
+  ('7003', '2024-07-16 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.0, NULL),
+  ('536',  '2024-04-25 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 5.0, NULL),
+  ('7003', '2025-06-28 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.5, NULL),
+  ('536',  '2025-05-02 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 4.0, NULL),
+  ('536',  '2025-09-10 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 4.0, NULL),
+  ('534',  '2026-05-10 07:30:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa90', 'spraying',     'load',               1.5, 2.0),
+  ('7003', '2026-07-05 18:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae010', 'spraying',     'amount_per_hectare', 2.0, NULL),
+  ('536',  '2026-04-28 07:00:00', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaae011', 'broadcasting', 'amount_per_hectare', 5.0, NULL)
+) AS cp(local_id, date_time, product_id, method, unit, amount_per_unit, number_of_units)
+JOIN LATERAL (
+  SELECT id, geometry, size FROM plots
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = cp.local_id LIMIT 1
+) p ON true;
+
+-- Harvests: grass cuts per year (hay as square bales, silage as round bales), wheat as a
+-- total amount, potatoes in crates
+INSERT INTO harvests (farm_id, created_by, date, plot_id, crop_id, conservation_method,
+  unit, kilos_per_unit, number_of_units, harvest_count, geometry, size)
+SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid, h.date::date, p.id, h.crop_id::uuid, h.conservation_method::conservation_method,
+  h.unit::harvest_unit, h.kilos_per_unit, h.number_of_units, h.harvest_count, p.geometry, p.size
+FROM (VALUES
+  ('377',  '2024-06-05', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'dried',   'square_bale', 25.0,   40.0, 1),
+  ('377',  '2024-07-28', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'dried',   'square_bale', 25.0,   28.0, 2),
+  ('377',  '2024-09-15', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'silage',  'round_bale',  700.0,  3.0,  3),
+  ('2064', '2024-06-12', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51', 'silage',  'round_bale',  700.0,  4.0,  1),
+  ('381',  '2024-07-20', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010', 'none',    'total_amount', 1.0, 1650.0, 1),
+  ('377',  '2025-05-30', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'dried',   'square_bale', 25.0,   45.0, 1),
+  ('377',  '2025-09-02', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'haylage', 'round_bale',  450.0,  4.0,  3),
+  ('2064', '2025-06-08', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51', 'silage',  'round_bale',  700.0,  5.0,  1),
+  ('2064', '2025-08-10', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51', 'silage',  'round_bale',  700.0,  3.0,  2),
+  ('7003', '2025-09-20', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad011', 'none',    'crate',       25.0,   60.0, 1),
+  ('377',  '2026-06-02', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'dried',   'square_bale', 25.0,   38.0, 1),
+  ('377',  '2026-07-24', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'dried',   'square_bale', 25.0,   30.0, 2),
+  ('377',  '2026-09-10', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'silage',  'round_bale',  700.0,  2.0,  3),
+  ('2064', '2026-06-15', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51', 'silage',  'round_bale',  700.0,  5.0,  1),
+  ('381',  '2026-07-18', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010', 'none',    'total_amount', 1.0, 1820.0, 1),
+  ('7003', '2026-09-12', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad011', 'none',    'crate',       25.0,   72.0, 1)
+) AS h(local_id, date, crop_id, conservation_method, unit, kilos_per_unit, number_of_units, harvest_count)
+JOIN LATERAL (
+  SELECT id, geometry, size FROM plots
+  WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = h.local_id LIMIT 1
+) p ON true;
+
+-- Sowings of the earlier years (same base amount formula as above)
+INSERT INTO sowings (farm_id, created_by, date, plot_id, crop_id, seed_id, unit, amount,
+  total_base_amount, base_amount_per_hectare, geometry, size, additional_notes)
+SELECT 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid, sowing.date, p.id, sowing.crop_id, sowing.seed_id, 'kg_per_ha'::sowing_unit, sowing.amount,
+  sowing.amount * 1000 * p.size / 10000.0, sowing.amount * 1000, p.geometry, p.size, NULL
+FROM (VALUES
+  ('381',  '2023-10-12'::date, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad021'::uuid, 170.0),
+  ('2064', '2024-04-05'::date, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad020'::uuid, 20.0),
+  ('381',  '2025-10-10'::date, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad021'::uuid, 180.0),
+  ('536',  '2025-04-22'::date, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51'::uuid, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad020'::uuid, 30.0)
+) AS sowing(local_id, date, crop_id, seed_id, amount)
 JOIN LATERAL (
   SELECT id, geometry, size FROM plots
   WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = sowing.local_id LIMIT 1
