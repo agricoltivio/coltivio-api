@@ -81,6 +81,7 @@ const statusByErrorCode: Record<ApiErrorCode, number> = {
   invalid_parent: 400,
   invalid_date_range: 400,
   crop_rotation_overlap: 409,
+  crop_rotation_recurrence_overlap: 400,
   outdoor_schedule_overlap: 409,
   outdoor_schedule_override_overlap: 409,
   invalid_image: 400,

@@ -50,9 +50,11 @@ function checkDraftPlanDateOrder(plots: PlotInput[]): void {
       checkRotationDateOrder({
         fromDate: rotation.fromDate,
         toDate: rotation.toDate,
-        recurrence: rotation.recurrenceUntil
-          ? { interval: rotation.recurrenceInterval ?? 1, until: rotation.recurrenceUntil }
-          : null,
+        // Recurring only with an interval, like mapEntryToRotation (an end alone is ignored when applying)
+        recurrence:
+          rotation.recurrenceInterval != null
+            ? { interval: rotation.recurrenceInterval, until: rotation.recurrenceUntil ?? null }
+            : null,
       });
     }
   }

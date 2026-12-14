@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 
+import { eq } from "drizzle-orm";
 import { cleanDb, getAdminDb, request } from "./helpers";
 import * as schema from "../db/schema";
 import { createUserWithFarm, createPlot, createCrop, createCropRotation } from "./test-utils";
@@ -601,5 +602,185 @@ describe("Crop Rotations date order", () => {
       jwt
     );
     await expectInvalidDateRange(res);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Recurrence overlap: a recurring rotation must end before its next occurrence starts
+// ---------------------------------------------------------------------------
+describe("Crop Rotations recurrence overlap", () => {
+  beforeEach(cleanDb);
+
+  async function expectRecurrenceOverlap(res: Response) {
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { code?: string };
+    expect(body.code).toBe("crop_rotation_recurrence_overlap");
+  }
+
+  it("rejects a yearly rotation that lasts longer than a year", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "POST",
+      "/v1/cropRotations",
+      { plotId: plot.id, cropId: crop.id, fromDate: "2025-01-01", toDate: "2026-06-30", recurrence: { interval: 1 } },
+      jwt
+    );
+    await expectRecurrenceOverlap(res);
+
+    const db = getAdminDb();
+    const rotations = await db.query.cropRotations.findMany({ where: { plotId: plot.id } });
+    expect(rotations).toHaveLength(0);
+  });
+
+  it("rejects a yearly rotation that ends on the day its next occurrence starts", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "POST",
+      "/v1/cropRotations",
+      { plotId: plot.id, cropId: crop.id, fromDate: "2025-03-01", toDate: "2026-03-01", recurrence: { interval: 1 } },
+      jwt
+    );
+    await expectRecurrenceOverlap(res);
+  });
+
+  it("accepts a yearly rotation that ends the day before its next occurrence", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    await createCropRotation(jwt, plot.id, crop.id, {
+      fromDate: "2025-03-01",
+      toDate: "2026-02-28",
+      recurrence: { interval: 1 },
+    });
+  });
+
+  it("accepts a rotation longer than a year that repeats every two years", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    await createCropRotation(jwt, plot.id, crop.id, {
+      fromDate: "2025-03-01",
+      toDate: "2026-08-31",
+      recurrence: { interval: 2 },
+    });
+  });
+
+  it("rejects batch creating by plot with an overlapping recurrence", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "POST",
+      "/v1/cropRotations/batch/byPlot",
+      {
+        plotId: plot.id,
+        crops: [{ cropId: crop.id, fromDate: "2025-01-01", toDate: "2026-06-30", recurrence: { interval: 1 } }],
+      },
+      jwt
+    );
+    await expectRecurrenceOverlap(res);
+  });
+
+  it("rejects batch creating by crop with an overlapping recurrence", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "POST",
+      "/v1/cropRotations/batch/byCrop",
+      {
+        cropId: crop.id,
+        plots: [
+          {
+            plotId: plot.id,
+            cropId: crop.id,
+            fromDate: "2025-01-01",
+            toDate: "2026-06-30",
+            recurrence: { interval: 1 },
+          },
+        ],
+      },
+      jwt
+    );
+    await expectRecurrenceOverlap(res);
+  });
+
+  it("rejects a plan with an overlapping recurrence", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "PATCH",
+      "/v1/cropRotations/plan",
+      {
+        plots: [
+          {
+            plotId: plot.id,
+            rotations: [{ cropId: crop.id, fromDate: "2025-01-01", toDate: "2026-06-30", recurrence: { interval: 1 } }],
+          },
+        ],
+      },
+      jwt
+    );
+    await expectRecurrenceOverlap(res);
+  });
+
+  it("rejects adding a yearly recurrence to a rotation that lasts longer than a year", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+    const rotation = await createCropRotation(jwt, plot.id, crop.id, { fromDate: "2025-01-01", toDate: "2026-06-30" });
+
+    const res = await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { recurrence: { interval: 1 } }, jwt);
+    await expectRecurrenceOverlap(res);
+
+    const db = getAdminDb();
+    const recurrence = await db.query.cropRotationRecurrences.findFirst({ where: { cropRotationId: rotation.id } });
+    expect(recurrence).toBeUndefined();
+  });
+
+  it("rejects extending a yearly rotation past its next occurrence", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+    const rotation = await createCropRotation(jwt, plot.id, crop.id, {
+      fromDate: "2025-03-01",
+      toDate: "2025-10-31",
+      recurrence: { interval: 1 },
+    });
+
+    const res = await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { toDate: "2026-04-30" }, jwt);
+    await expectRecurrenceOverlap(res);
+  });
+
+  it("still lets a stored self-overlapping rotation be edited without touching its dates", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+    const otherCrop = await createCrop(jwt, { name: "Other crop" });
+    const rotation = await createCropRotation(jwt, plot.id, crop.id, { fromDate: "2025-01-01", toDate: "2025-10-31" });
+    // Stored before the check existed: lasts longer than its yearly interval
+    const db = getAdminDb();
+    await db
+      .update(schema.cropRotations)
+      .set({ toDate: new Date("2026-06-30") })
+      .where(eq(schema.cropRotations.id, rotation.id));
+    await db
+      .insert(schema.cropRotationYearlyRecurrences)
+      .values({ farmId: rotation.farmId, cropRotationId: rotation.id, interval: 1 });
+
+    const res = await request("PATCH", `/v1/cropRotations/byId/${rotation.id}`, { cropId: otherCrop.id }, jwt);
+    expect(res.status).toBe(200);
   });
 });
