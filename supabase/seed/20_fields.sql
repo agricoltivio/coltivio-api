@@ -5,9 +5,9 @@
 INSERT INTO crop_families (id, farm_id, name, waiting_time_in_years)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Gräser', 0);
 
-INSERT INTO crops (id, farm_id, name, category, family_id, variety, usage_codes) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Wiesenfuchsschwanz', 'grass', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', NULL, '{611}'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Knaulgras', 'grass', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', 'Dactylis glomerata', '{611,612}');
+INSERT INTO crops (id, farm_id, name, category, family_id, variety, usage) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Wiesenfuchsschwanz', 'grass', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', NULL, 611),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa51', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Knaulgras', 'grass', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa55', 'Dactylis glomerata', 611);
 
 -- =============================================================================
 -- 6. Crop rotation, tillage, harvest, fertilizer, crop protection
@@ -15,11 +15,11 @@ INSERT INTO crops (id, farm_id, name, category, family_id, variety, usage_codes)
 -- =============================================================================
 
 -- Crop rotation on plot 377
-INSERT INTO crop_rotations (id, farm_id, plot_id, crop_id, sowing_date, from_date, to_date)
+INSERT INTO crop_rotations (id, farm_id, plot_id, crop_id, sowing_date, from_date, to_date, usage)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa60', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '377' LIMIT 1),
   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa50',
-  '2025-03-15', '2025-03-15', '2025-10-31');
+  '2025-03-15', '2025-03-15', '2025-10-31', 611);
 -- Fertilizer
 INSERT INTO fertilizers (id, farm_id, name, description, type, unit)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa80', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
@@ -84,9 +84,9 @@ INSERT INTO crop_families (id, farm_id, name, waiting_time_in_years) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Getreide', 1),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad002', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Nachtschattengewächse', 4);
 
-INSERT INTO crops (id, farm_id, name, category, family_id, variety, usage_codes) VALUES
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Winterweizen', 'grain', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad001', 'Arina', '{513}'),
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Kartoffeln', 'vegetable', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad002', 'Agria', '{522}');
+INSERT INTO crops (id, farm_id, name, category, family_id, variety, usage) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Winterweizen', 'grain', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad001', 'Arina', 513),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad011', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'Kartoffeln', 'vegetable', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad002', 'Agria', 522);
 
 -- Seed stock
 INSERT INTO seeds (id, farm_id, name, description, crop_id, quantity_kind, default_amount, default_unit) VALUES
@@ -114,10 +114,10 @@ JOIN LATERAL (
 INSERT INTO crop_rotation_yearly_recurrences (farm_id, crop_rotation_id, interval)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa60', 1);
 
-INSERT INTO crop_rotations (farm_id, plot_id, crop_id, sowing_date, from_date, to_date)
+INSERT INTO crop_rotations (farm_id, plot_id, crop_id, sowing_date, from_date, to_date, usage)
 VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01',
   (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2021' LIMIT 1),
-  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010', '2026-10-08', '2026-10-01', '2027-07-31');
+  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010', '2026-10-08', '2026-10-01', '2027-07-31', 513);
 
 -- Draft rotation plan for next year: wheat after wheat is flagged, potatoes every 4 years
 INSERT INTO crop_rotation_draft_plans (id, farm_id, name)
@@ -130,11 +130,11 @@ INSERT INTO crop_rotation_draft_plan_plots (id, farm_id, draft_plan_id, plot_id)
    (SELECT id FROM plots WHERE farm_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01' AND local_id = '2056' LIMIT 1));
 
 INSERT INTO crop_rotation_draft_plan_entries (farm_id, draft_plan_plot_id, crop_id, sowing_date, from_date, to_date,
-  recurrence_interval, recurrence_until) VALUES
+  recurrence_interval, recurrence_until, usage) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad031', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad010',
-   '2027-10-05', '2027-10-01', '2028-07-31', NULL, NULL),
+   '2027-10-05', '2027-10-01', '2028-07-31', NULL, NULL, 513),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad032', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaad011',
-   '2027-04-20', '2027-04-01', '2027-09-30', 4, '2035-12-31');
+   '2027-04-20', '2027-04-01', '2027-09-30', 4, '2035-12-31', 522);
 
 -- Precipitation, last two weeks (manual gauge readings)
 INSERT INTO precipitation_measurements (farm_id, date, amount_mm, note, source, created_by)
