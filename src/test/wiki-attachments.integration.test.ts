@@ -499,6 +499,28 @@ describe("Wiki attachments — review fixes", () => {
     expect(await existsInStorage(attachment.storagePath)).toBe(true);
   });
 
+  it("deleting a submitted entry keeps its image files for the open change request", async () => {
+    const { jwt } = await createUserWithFarm({});
+    const { jwt: modJwt, userId: modId } = await createTestUser("mod@test.com", "password123");
+    await getAdminDb().insert(wikiModerators).values({ userId: modId });
+    const cat = await seedCategory();
+    const entry = await createEntry(jwt, cat.id);
+    const storagePath = `${entry.id}/${crypto.randomUUID()}.png`;
+    await putInStorage(storagePath, PNG);
+    expect((await request("POST", "/v1/wiki/images", { entryId: entry.id, storagePath }, jwt)).status).toBe(200);
+    const submitRes = await request("POST", `/v1/wiki/byId/${entry.id}/submit`, {}, jwt);
+    expect(submitRes.status).toBe(200);
+    const changeRequest = ((await submitRes.json()) as { data: { id: string } }).data;
+
+    expect((await request("DELETE", `/v1/wiki/byId/${entry.id}`, undefined, jwt)).status).toBe(200);
+    expect(await existsInStorage(storagePath)).toBe(true);
+
+    // Approving afterwards publishes the snapshot, whose body links the kept file
+    const approveRes = await request("POST", `/v1/wiki/changeRequests/byId/${changeRequest.id}/approve`, {}, modJwt);
+    expect(approveRes.status).toBe(200);
+    expect(await existsInStorage(storagePath)).toBe(true);
+  });
+
   it("refuses an AVIF file (generic HEIF brand) instead of storing it as HEIC", async () => {
     const { jwt } = await createUserWithFarm({});
     const cat = await seedCategory();

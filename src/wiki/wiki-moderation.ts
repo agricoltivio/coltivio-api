@@ -157,8 +157,8 @@ export function wikiModerationApi(db: RlsDb) {
 
           // Copy images and tags from the source private entry if it still exists.
           // Images are copied (not moved) so the private entry keeps its own rows and
-          // remains intact. Storage files are shared by path; the cleanup cron handles
-          // orphaned files — we never delete from storage on private entry deletion.
+          // remains intact. Storage files are shared by path. If the source entry was deleted, its image files
+          // were kept for this open request (see deleteEntry), so the images the body links still load.
           if (changeRequest.entryId) {
             const sourceImages = await tx.query.wikiEntryImages.findMany({
               where: { entryId: changeRequest.entryId },

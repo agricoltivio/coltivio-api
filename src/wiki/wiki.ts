@@ -330,8 +330,21 @@ export function wikiApi(db: RlsDb) {
     // Delete a wiki entry with its image and attachment rows, then the files no other entry uses (the public copy of
     // an approved entry shares its files with the private source). Once the rows are gone the cron can't find the
     // files anymore, so they are removed here. Authorization (owner vs moderator) is enforced in the endpoint handler.
+    // Exception: the image files stay while a new_entry change request of this entry is still open. Its snapshot
+    // body links them, and approving it later publishes that body (without image rows, the source is gone).
     async deleteEntry(entryId: string): Promise<void> {
-      const { imagePaths, attachmentPaths } = await db.admin.transaction(async (tx) => {
+      const { imagePaths, attachmentPaths, hasOpenSubmission } = await db.admin.transaction(async (tx) => {
+        const [openSubmission] = await tx
+          .select({ id: wikiChangeRequests.id })
+          .from(wikiChangeRequests)
+          .where(
+            and(
+              eq(wikiChangeRequests.entryId, entryId),
+              eq(wikiChangeRequests.type, "new_entry"),
+              inArray(wikiChangeRequests.status, ["draft", "under_review", "changes_requested"])
+            )
+          )
+          .limit(1);
         // No FK cascade on wiki_entry_images / wiki_entry_attachments.entry_id — delete explicitly
         const deletedImages = await tx
           .delete(wikiEntryImages)
@@ -345,10 +358,11 @@ export function wikiApi(db: RlsDb) {
         return {
           imagePaths: deletedImages.map((image) => image.storagePath),
           attachmentPaths: deletedAttachments.map((attachment) => attachment.storagePath),
+          hasOpenSubmission: openSubmission !== undefined,
         };
       });
       const unusedPaths: string[] = [];
-      for (const storagePath of imagePaths) {
+      for (const storagePath of hasOpenSubmission ? [] : imagePaths) {
         const sharing = await db.admin.query.wikiEntryImages.findFirst({ where: { storagePath } });
         if (!sharing) unusedPaths.push(storagePath);
       }
