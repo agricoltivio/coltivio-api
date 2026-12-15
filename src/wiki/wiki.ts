@@ -39,7 +39,8 @@ export function detectWikiAttachmentType(bytes: Uint8Array): string | undefined 
   if (bytes[0] === 0x89 && ascii(1, 4) === "PNG") return "image/png";
   if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
   // ISO base media file with a HEIF brand (iPhone photos)
-  if (ascii(4, 8) === "ftyp" && ["heic", "heix", "hevc", "heim", "heis", "mif1", "msf1"].includes(ascii(8, 12))) {
+  // Not the generic mif1/msf1 brands: AVIF files use them too and would be stored as HEIC
+  if (ascii(4, 8) === "ftyp" && ["heic", "heix", "hevc", "heim", "heis"].includes(ascii(8, 12))) {
     return "image/heic";
   }
   return undefined;
@@ -326,17 +327,37 @@ export function wikiApi(db: RlsDb) {
       });
     },
 
-    // Delete a wiki entry and its image DB rows.
-    // Storage files are NOT deleted here — the same file may be referenced by another entry
-    // (e.g. a public entry created from this private one). The cleanup cron handles orphans.
-    // Authorization (owner vs moderator) is enforced in the endpoint handler.
+    // Delete a wiki entry with its image and attachment rows, then the files no other entry uses (the public copy of
+    // an approved entry shares its files with the private source). Once the rows are gone the cron can't find the
+    // files anymore, so they are removed here. Authorization (owner vs moderator) is enforced in the endpoint handler.
     async deleteEntry(entryId: string): Promise<void> {
-      await db.admin.transaction(async (tx) => {
+      const { imagePaths, attachmentPaths } = await db.admin.transaction(async (tx) => {
         // No FK cascade on wiki_entry_images / wiki_entry_attachments.entry_id — delete explicitly
-        await tx.delete(wikiEntryImages).where(eq(wikiEntryImages.entryId, entryId));
-        await tx.delete(wikiEntryAttachments).where(eq(wikiEntryAttachments.entryId, entryId));
+        const deletedImages = await tx
+          .delete(wikiEntryImages)
+          .where(eq(wikiEntryImages.entryId, entryId))
+          .returning({ storagePath: wikiEntryImages.storagePath });
+        const deletedAttachments = await tx
+          .delete(wikiEntryAttachments)
+          .where(eq(wikiEntryAttachments.entryId, entryId))
+          .returning({ storagePath: wikiEntryAttachments.storagePath });
         await tx.delete(wikiEntries).where(eq(wikiEntries.id, entryId));
+        return {
+          imagePaths: deletedImages.map((image) => image.storagePath),
+          attachmentPaths: deletedAttachments.map((attachment) => attachment.storagePath),
+        };
       });
+      const unusedPaths: string[] = [];
+      for (const storagePath of imagePaths) {
+        const sharing = await db.admin.query.wikiEntryImages.findFirst({ where: { storagePath } });
+        if (!sharing) unusedPaths.push(storagePath);
+      }
+      for (const storagePath of attachmentPaths) {
+        const sharing = await db.admin.query.wikiEntryAttachments.findFirst({ where: { storagePath } });
+        if (!sharing) unusedPaths.push(storagePath);
+      }
+      // Best effort: a failed removal only leaves a file behind, the entry is deleted either way
+      if (unusedPaths.length > 0) await wikiStorage.remove(unusedPaths);
     },
 
     // Submit a private entry for public review — snapshots content into a new_entry change request.
@@ -488,10 +509,11 @@ export function wikiApi(db: RlsDb) {
       return { id: image.id, publicUrl: data.publicUrl };
     },
 
-    // Delete an image of the farm's own entry (RLS: entry farm only). The file stays while another image row uses
-    // it (the public copy of an approved entry shares the file with its private source).
-    async deleteImage(imageId: string): Promise<void> {
-      const storagePath = await db.rls(async (tx) => {
+    // Delete an image of the farm's own entry (RLS: entry farm only), or one the caller uploaded for an entry that
+    // isn't saved yet (pre-upload flow: no entry row, so RLS can't see it). The file stays while another image row
+    // uses it (the public copy of an approved entry shares the file with its private source).
+    async deleteImage(imageId: string, userId: string): Promise<void> {
+      let storagePath = await db.rls(async (tx) => {
         const image = await tx.query.wikiEntryImages.findFirst({ where: { id: imageId } });
         if (!image) return undefined;
         const deleted = await tx
@@ -501,7 +523,13 @@ export function wikiApi(db: RlsDb) {
         // Readable but not deletable (another farm's public entry): nothing deleted, the file stays too
         return deleted.length > 0 ? image.storagePath : undefined;
       });
-      if (!storagePath) return;
+      if (!storagePath) {
+        const image = await db.admin.query.wikiEntryImages.findFirst({ where: { id: imageId } });
+        const entry = image ? await db.admin.query.wikiEntries.findFirst({ where: { id: image.entryId } }) : undefined;
+        if (!image || entry || image.uploadedBy !== userId) return;
+        await db.admin.delete(wikiEntryImages).where(eq(wikiEntryImages.id, imageId));
+        storagePath = image.storagePath;
+      }
       const sharing = await db.admin.query.wikiEntryImages.findFirst({ where: { storagePath } });
       // Best-effort storage removal; orphan cleanup job handles stragglers
       if (!sharing) await wikiStorage.remove([storagePath]);
@@ -556,6 +584,19 @@ export function wikiApi(db: RlsDb) {
         );
       }
 
+      // Size from the storage listing first, so an oversized file isn't downloaded into memory
+      const folder = storagePath.slice(0, storagePath.lastIndexOf("/"));
+      const objectName = storagePath.slice(storagePath.lastIndexOf("/") + 1);
+      const { data: listed } = await wikiStorage.list(folder, { search: objectName });
+      const listedSize: unknown = listed?.find((object) => object.name === objectName)?.metadata?.size;
+      if (typeof listedSize === "number" && listedSize > MAX_WIKI_ATTACHMENT_BYTES) {
+        await wikiStorage.remove([storagePath]);
+        throw new CodedError(
+          "invalid_attachment",
+          "Only images (JPEG, PNG, WebP, HEIC) and PDFs up to 10 MB can be attached"
+        );
+      }
+
       const { data: file, error } = await wikiStorage.download(storagePath);
       if (error || !file) {
         throw new CodedError("invalid_attachment", "The uploaded file was not found");
@@ -587,10 +628,11 @@ export function wikiApi(db: RlsDb) {
       return { ...attachment, url: wikiStorage.getPublicUrl(storagePath).data.publicUrl };
     },
 
-    // Delete an attachment of the farm's own entry (RLS: entry farm only). The file stays while another attachment
-    // row uses it (the public copy of an approved entry shares the file with its private source).
-    async deleteAttachment(attachmentId: string): Promise<void> {
-      const storagePath = await db.rls(async (tx) => {
+    // Delete an attachment of the farm's own entry (RLS: entry farm only), or one the caller uploaded for an entry
+    // that isn't saved yet (pre-upload flow: no entry row, so RLS can't see it). The file stays while another
+    // attachment row uses it (the public copy of an approved entry shares the file with its private source).
+    async deleteAttachment(attachmentId: string, userId: string): Promise<void> {
+      let storagePath = await db.rls(async (tx) => {
         const attachment = await tx.query.wikiEntryAttachments.findFirst({ where: { id: attachmentId } });
         if (!attachment) return undefined;
         const deleted = await tx
@@ -600,7 +642,15 @@ export function wikiApi(db: RlsDb) {
         // A public entry's attachment is readable but not deletable for other farms: nothing deleted then
         return deleted.length > 0 ? attachment.storagePath : undefined;
       });
-      if (!storagePath) return;
+      if (!storagePath) {
+        const attachment = await db.admin.query.wikiEntryAttachments.findFirst({ where: { id: attachmentId } });
+        const entry = attachment
+          ? await db.admin.query.wikiEntries.findFirst({ where: { id: attachment.entryId } })
+          : undefined;
+        if (!attachment || entry || attachment.uploadedBy !== userId) return;
+        await db.admin.delete(wikiEntryAttachments).where(eq(wikiEntryAttachments.id, attachmentId));
+        storagePath = attachment.storagePath;
+      }
       const sharing = await db.admin.query.wikiEntryAttachments.findFirst({
         where: { storagePath, id: { ne: attachmentId } },
       });

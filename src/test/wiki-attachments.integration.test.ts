@@ -436,3 +436,76 @@ describe("Wiki inline images — access", () => {
     await expectCode(res, 400, "invalid_image_reference");
   });
 });
+
+describe("Wiki attachments — review fixes", () => {
+  beforeEach(cleanDb);
+
+  it("deletes an attachment uploaded for an entry that isn't saved yet", async () => {
+    const { jwt } = await createUserWithFarm({});
+    const entryId = crypto.randomUUID();
+    const attachment = (
+      (await (await uploadAttachment(jwt, entryId, PDF, "plan.pdf")).json()) as {
+        data: Attachment;
+      }
+    ).data;
+
+    const res = await request("DELETE", `/v1/wiki/attachments/byId/${attachment.id}`, undefined, jwt);
+    expect(res.status).toBe(200);
+    expect(await getAdminDb().query.wikiEntryAttachments.findFirst({ where: { id: attachment.id } })).toBeUndefined();
+    expect(await existsInStorage(attachment.storagePath)).toBe(false);
+  });
+
+  it("another user can't delete an attachment of an entry that isn't saved yet", async () => {
+    const { jwt: ownerJwt } = await createUserWithFarm({});
+    const { jwt: otherJwt } = await createUserWithFarm({}, "other@test.com");
+    const entryId = crypto.randomUUID();
+    const attachment = (
+      (await (await uploadAttachment(ownerJwt, entryId, PDF, "plan.pdf")).json()) as {
+        data: Attachment;
+      }
+    ).data;
+
+    await request("DELETE", `/v1/wiki/attachments/byId/${attachment.id}`, undefined, otherJwt);
+    expect(await getAdminDb().query.wikiEntryAttachments.findFirst({ where: { id: attachment.id } })).toBeDefined();
+  });
+
+  it("deleting an entry removes the files no other entry uses", async () => {
+    const { jwt } = await createUserWithFarm({});
+    const cat = await seedCategory();
+    const entry = await createEntry(jwt, cat.id);
+    const attachment = (
+      (await (await uploadAttachment(jwt, entry.id, PDF, "plan.pdf")).json()) as {
+        data: Attachment;
+      }
+    ).data;
+
+    const res = await request("DELETE", `/v1/wiki/byId/${entry.id}`, undefined, jwt);
+    expect(res.status).toBe(200);
+    expect(await existsInStorage(attachment.storagePath)).toBe(false);
+  });
+
+  it("deleting the private entry keeps the files of its published copy", async () => {
+    const { jwt } = await createUserWithFarm({});
+    const cat = await seedCategory();
+    const entry = await createEntry(jwt, cat.id);
+    const attachment = (
+      (await (await uploadAttachment(jwt, entry.id, PDF, "plan.pdf")).json()) as {
+        data: Attachment;
+      }
+    ).data;
+    await publish(jwt, entry.id);
+
+    await request("DELETE", `/v1/wiki/byId/${entry.id}`, undefined, jwt);
+    expect(await existsInStorage(attachment.storagePath)).toBe(true);
+  });
+
+  it("refuses an AVIF file (generic HEIF brand) instead of storing it as HEIC", async () => {
+    const { jwt } = await createUserWithFarm({});
+    const cat = await seedCategory();
+    const entry = await createEntry(jwt, cat.id);
+    const avif = Buffer.concat([Buffer.from([0, 0, 0, 0x1c]), Buffer.from("ftypmif1"), Buffer.alloc(32)]);
+
+    const res = await uploadAttachment(jwt, entry.id, avif, "photo.heic");
+    await expectCode(res, 400, "invalid_attachment");
+  });
+});

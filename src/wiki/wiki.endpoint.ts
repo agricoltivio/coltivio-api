@@ -338,8 +338,8 @@ export const deleteWikiImageEndpoint = farmEndpointFactory.build({
   method: "delete",
   input: z.object({ imageId: z.string() }),
   output: z.object({}),
-  handler: async ({ input, ctx: { wiki } }) => {
-    await wiki.deleteImage(input.imageId);
+  handler: async ({ input, ctx: { wiki, user } }) => {
+    await wiki.deleteImage(input.imageId, user.id);
     return {};
   },
 });
@@ -383,8 +383,8 @@ export const deleteWikiAttachmentEndpoint = farmEndpointFactory.build({
   method: "delete",
   input: z.object({ attachmentId: z.string() }),
   output: z.object({}),
-  handler: async ({ input, ctx: { wiki } }) => {
-    await wiki.deleteAttachment(input.attachmentId);
+  handler: async ({ input, ctx: { wiki, user } }) => {
+    await wiki.deleteAttachment(input.attachmentId, user.id);
     return {};
   },
 });

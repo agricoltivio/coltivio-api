@@ -1,9 +1,13 @@
 import cron from "node-cron";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull, lt, ne } from "drizzle-orm";
 import { captureException } from "@sentry/node";
 import { adminDrizzle } from "../db/db";
 import { wikiEntries, wikiEntryAttachments, wikiEntryImages } from "../db/schema";
 import { wikiStorage } from "../supabase/supabase";
+
+function oneDayAgo(): Date {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000);
+}
 
 async function cleanupOrphanedWikiImages(): Promise<void> {
   // Find image rows whose entryId has no matching wiki_entries row
@@ -15,7 +19,8 @@ async function cleanupOrphanedWikiImages(): Promise<void> {
     })
     .from(wikiEntryImages)
     .leftJoin(wikiEntries, eq(wikiEntryImages.entryId, wikiEntries.id))
-    .where(isNull(wikiEntries.id));
+    // Older than a day: a new entry's form uploads before the entry is saved
+    .where(and(isNull(wikiEntries.id), lt(wikiEntryImages.createdAt, oneDayAgo())));
 
   for (const orphan of orphans) {
     // Check if another image row shares the same storage path (e.g. approval copy)
@@ -49,7 +54,8 @@ async function cleanupOrphanedWikiAttachments(): Promise<void> {
     .select({ id: wikiEntryAttachments.id, storagePath: wikiEntryAttachments.storagePath })
     .from(wikiEntryAttachments)
     .leftJoin(wikiEntries, eq(wikiEntryAttachments.entryId, wikiEntries.id))
-    .where(isNull(wikiEntries.id));
+    // Older than a day: a new entry's form uploads before the entry is saved
+    .where(and(isNull(wikiEntries.id), lt(wikiEntryAttachments.createdAt, oneDayAgo())));
 
   for (const orphan of orphans) {
     const siblings = await adminDrizzle
