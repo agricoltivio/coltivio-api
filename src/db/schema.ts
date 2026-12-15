@@ -2676,13 +2676,71 @@ export const wikiEntryImages = pgTable.withRLS(
   },
   (table) => [
     index("wiki_entry_images_entry_id_idx").on(table.entryId),
+    // Read: images of published public entries and of the farm's own entries
     pgPolicy("follow entry access for images", {
       as: "permissive",
       to: authenticatedRole,
+      for: "select",
       using: sql`
         EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.status = 'published'::wiki_entry_status AND we.visibility = 'public'::wiki_visibility)
         OR EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))
       `,
+    }),
+    // Write: only the entry's farm. Separate from the read policy, whose public branch otherwise also allowed other
+    // farms to update and delete images of public entries.
+    pgPolicy("entry farm manages images", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "all",
+      using: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
+      withCheck: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
+    }),
+  ]
+);
+
+// Attachments shown below a wiki entry's text (images and PDFs), separate from the inline images in the Markdown.
+// On a public entry a new attachment is pending until a moderator approves it; everywhere else it is approved
+// right away (a private entry is reviewed as a whole when it is submitted for publishing).
+export const wikiAttachmentStatus = pgEnum("wiki_attachment_status", ["pending", "approved"]);
+
+export const wikiEntryAttachments = pgTable.withRLS(
+  "wiki_entry_attachments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    // No FK to wikiEntries: attachments may be uploaded before the entry is created (pre-generated UUID flow).
+    // Orphaned rows are cleaned up by the wiki cron job.
+    entryId: uuid().notNull(),
+    // <entry id>/attachments/<uuid>.<ext> in the wiki-images bucket. The public copy of an approved entry
+    // shares the file with its private source entry.
+    storagePath: text().notNull(),
+    // Original file name, shown in the list and used for downloads
+    fileName: text().notNull(),
+    // Detected from the file content when registering, not taken from the client
+    contentType: text().notNull(),
+    sizeBytes: integer().notNull(),
+    status: wikiAttachmentStatus().notNull().default("approved"),
+    uploadedBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (table) => [
+    index("wiki_entry_attachments_entry_id_idx").on(table.entryId),
+    // Read: approved attachments of published public entries, and every attachment of the farm's own entries
+    // (the owner sees its pending ones)
+    pgPolicy("read approved public or own entry attachments", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "select",
+      using: sql`
+        (${table.status} = 'approved'::wiki_attachment_status AND EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.status = 'published'::wiki_entry_status AND we.visibility = 'public'::wiki_visibility))
+        OR EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))
+      `,
+    }),
+    // Write: only the entry's farm (a separate policy, so the public read branch doesn't allow changes)
+    pgPolicy("entry farm manages attachments", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "all",
+      using: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
       withCheck: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
     }),
   ]
@@ -3472,6 +3530,7 @@ const tables = {
   wikiEntryTags,
   wikiEntryTranslations,
   wikiEntryImages,
+  wikiEntryAttachments,
   wikiChangeRequests,
   wikiChangeRequestTranslations,
   wikiChangeRequestNotes,
@@ -4253,6 +4312,7 @@ export const relations = defineRelations(tables, (r) => ({
     }),
     translations: r.many.wikiEntryTranslations(),
     images: r.many.wikiEntryImages(),
+    attachments: r.many.wikiEntryAttachments(),
     tags: r.many.wikiEntryTags(),
     changeRequests: r.many.wikiChangeRequests(),
   },
@@ -4285,6 +4345,13 @@ export const relations = defineRelations(tables, (r) => ({
   wikiEntryImages: {
     entry: r.one.wikiEntries({
       from: r.wikiEntryImages.entryId,
+      to: r.wikiEntries.id,
+      optional: false,
+    }),
+  },
+  wikiEntryAttachments: {
+    entry: r.one.wikiEntries({
+      from: r.wikiEntryAttachments.entryId,
       to: r.wikiEntries.id,
       optional: false,
     }),
@@ -4524,6 +4591,7 @@ export const wikiCategorySchema = z.object({
 
 export const wikiEntryStatusSchema = z.enum(wikiEntryStatus.enumValues);
 export const wikiVisibilitySchema = z.enum(wikiVisibility.enumValues);
+export const wikiAttachmentStatusSchema = z.enum(wikiAttachmentStatus.enumValues);
 export const wikiChangeRequestTypeSchema = z.enum(wikiChangeRequestType.enumValues);
 export const wikiChangeRequestStatusSchema = z.enum(wikiChangeRequestStatus.enumValues);
 export const wikiLocaleSchema = z.enum(wikiLocale.enumValues);

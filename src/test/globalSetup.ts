@@ -27,11 +27,39 @@ function signJwt(payload: Record<string, unknown>, secret: string): string {
 // In-memory stand-in for Supabase Storage, for the buckets whose tests need stored files: forum images and
 // farm journal images (journal report). The other buckets keep failing as before, their tests don't depend on
 // storage. Supports upload, remove, and download (authenticated and public).
-const FAKE_STORAGE_BUCKETS = new Set(["forum-images", "farm-journal-images"]);
+const FAKE_STORAGE_BUCKETS = new Set(["forum-images", "farm-journal-images", "wiki-images"]);
 const fakeStorageObjects = new Map<string, { contentType: string; data: Buffer }>();
 
 function handleFakeStorage(req: http.IncomingMessage, res: http.ServerResponse): boolean {
   const url = new URL(req.url ?? "", "http://localhost");
+  // Signed upload URL (createSignedUploadUrl): the tests upload with a plain POST afterwards, the token is not checked
+  const signMatch = /^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/.exec(url.pathname);
+  if (signMatch && FAKE_STORAGE_BUCKETS.has(signMatch[1]) && req.method === "POST") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ url: `/object/upload/sign/${signMatch[1]}/${signMatch[2]}?token=test-token` }));
+    return true;
+  }
+  // Listing a folder (storage list): names and sizes of the objects directly in it, optionally filtered by search
+  const listMatch = /^\/storage\/v1\/object\/list\/([^/]+)$/.exec(url.pathname);
+  if (listMatch && FAKE_STORAGE_BUCKETS.has(listMatch[1]) && req.method === "POST") {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const { prefix = "", search = "" } = JSON.parse(Buffer.concat(chunks).toString("utf-8") || "{}") as {
+        prefix?: string;
+        search?: string;
+      };
+      const folder = prefix.endsWith("/") || prefix === "" ? prefix : `${prefix}/`;
+      const objects = [...fakeStorageObjects.entries()]
+        .filter(([key]) => key.startsWith(`${listMatch[1]}/${folder}`))
+        .map(([key, stored]) => ({ name: key.slice(`${listMatch[1]}/${folder}`.length), size: stored.data.byteLength }))
+        .filter((object) => !object.name.includes("/") && object.name.includes(search))
+        .map((object) => ({ name: object.name, id: object.name, metadata: { size: object.size } }));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(objects));
+    });
+    return true;
+  }
   // /storage/v1/object[/public|/authenticated]/<bucket>[/<object path>] (downloads use public/authenticated)
   const match = /^\/storage\/v1\/object\/(public\/|authenticated\/)?([^/]+)(?:\/(.*))?$/.exec(url.pathname);
   if (!match || !FAKE_STORAGE_BUCKETS.has(match[2])) return false;
