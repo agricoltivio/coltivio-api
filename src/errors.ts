@@ -33,6 +33,8 @@ export const apiErrorCodeSchema = z.enum([
   "invalid_date_range",
   // the crop rotation overlaps another rotation of the same plot (recurrences included)
   "crop_rotation_overlap",
+  // a recurring crop rotation lasts as long as its interval or longer, so its occurrences overlap each other
+  "crop_rotation_recurrence_overlap",
   // the outdoor schedule overlaps another schedule of the same herd
   "outdoor_schedule_overlap",
   // the outdoor schedule override overlaps another override of the same herd

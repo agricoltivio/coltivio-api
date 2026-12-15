@@ -186,13 +186,20 @@ export function rangesOverlap(a: DateRangeWithRecurrence, b: DateRangeWithRecurr
   return aOccurrences.some(([af, at]) => bOccurrences.some(([bf, bt]) => af <= bt && at >= bf));
 }
 
-// The end may not lie before the start, and the recurrence end not before the end
+// The end may not lie before the start, the recurrence end not before the end, and a recurring rotation must end
+// before its next occurrence starts (e.g. every year: shorter than a year)
 export function checkRotationDateOrder(range: DateRangeWithRecurrence): void {
   if (range.toDate < range.fromDate) {
     throw new CodedError("invalid_date_range", "The end date lies before the start date");
   }
   if (range.recurrence?.until && range.recurrence.until < range.toDate) {
     throw new CodedError("invalid_date_range", "The recurrence end date lies before the end date");
+  }
+  if (range.recurrence && addYears(range.fromDate, range.recurrence.interval) <= range.toDate) {
+    throw new CodedError(
+      "crop_rotation_recurrence_overlap",
+      "The rotation lasts as long as its recurrence interval or longer, its occurrences overlap"
+    );
   }
 }
 
