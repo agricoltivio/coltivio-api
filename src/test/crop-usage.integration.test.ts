@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 
-import { cleanDb, request } from "./helpers";
-import { createUserWithFarm, createCrop, createCropRotation, createPlot } from "./test-utils";
+import { cleanDb, getAdminDb, request } from "./helpers";
+import { createUserWithFarm, createCrop, createCropRotation, createPlot, TEST_GEOMETRY } from "./test-utils";
 
 type PlotResponse = {
   id: string;
@@ -498,5 +498,127 @@ describe("Merging plots keeps the usage code", () => {
     );
     expect(res.status).toBe(200);
     expect(((await res.json()) as { data: PlotResponse }).data.usage).toBe(613);
+  });
+});
+
+describe("Plot create with a crop rotation", () => {
+  beforeEach(cleanDb);
+
+  // A second, non-overlapping square (TEST_GEOMETRY is 8.0–8.1 / 47.0–47.1)
+  const OTHER_GEOMETRY = {
+    type: "MultiPolygon",
+    coordinates: [
+      [
+        [
+          [9.0, 47.0],
+          [9.1, 47.0],
+          [9.1, 47.1],
+          [9.0, 47.1],
+          [9.0, 47.0],
+        ],
+      ],
+    ],
+  };
+  const DEFAULT_PLOT_PAYLOAD = { name: "Test Plot", geometry: TEST_GEOMETRY, size: 1000 };
+
+  async function getPlotRotations(plotId: string) {
+    return getAdminDb().query.cropRotations.findMany({ where: { plotId }, with: { recurrence: true } });
+  }
+
+  it("creates the rotation with the crop's default usage code and a yearly recurrence", async () => {
+    const { jwt } = await createUserWithFarm();
+    const crop = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
+    const plot = await createPlot(jwt, { cropRotation: { cropId: crop.id, ...thisYear, recurrence: { interval: 1 } } });
+
+    const result = await getPlot(jwt, plot.id);
+    expect(result.usage).toBe(611);
+    expect(result.currentCropRotation?.cropId).toBe(crop.id);
+    const rotations = await getPlotRotations(plot.id);
+    expect(rotations).toHaveLength(1);
+    expect(rotations[0].recurrence?.interval).toBe(1);
+  });
+
+  it("takes a sent usage code, also null, and works without recurrence", async () => {
+    const { jwt } = await createUserWithFarm();
+    const crop = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
+    const withCode = await createPlot(jwt, { name: "A", cropRotation: { cropId: crop.id, ...thisYear, usage: 612 } });
+    expect((await getPlot(jwt, withCode.id)).usage).toBe(612);
+    expect((await getPlotRotations(withCode.id))[0].recurrence).toBeNull();
+
+    const withoutCode = await createPlot(jwt, {
+      name: "B",
+      geometry: OTHER_GEOMETRY,
+      cropRotation: { cropId: crop.id, ...thisYear, usage: null },
+    });
+    expect((await getPlot(jwt, withoutCode.id)).usage).toBeNull();
+  });
+
+  it("ignores the legacy usage field when a crop rotation is sent", async () => {
+    const { jwt } = await createUserWithFarm();
+    const crop = await createCrop(jwt, { name: "Winterweizen", category: "grain", usage: 513 });
+    const plot = await createPlot(jwt, { usage: 611, cropRotation: { cropId: crop.id, ...thisYear } });
+    const rotations = await getPlotRotations(plot.id);
+    expect(rotations).toHaveLength(1);
+    expect(rotations[0].cropId).toBe(crop.id);
+    expect(rotations[0].usage).toBe(513);
+  });
+
+  it("rejects a crop of another farm and an invalid date range without creating the plot", async () => {
+    const { jwt } = await createUserWithFarm();
+    const { jwt: otherJwt } = await createUserWithFarm(undefined, "other@test.com");
+    const otherCrop = await createCrop(otherJwt, { name: "Fremde Kultur" });
+    const ownCrop = await createCrop(jwt, { name: "Eigene Kultur" });
+
+    const foreignRes = await request(
+      "POST",
+      "/v1/plots",
+      { ...DEFAULT_PLOT_PAYLOAD, cropRotation: { cropId: otherCrop.id, ...thisYear } },
+      jwt
+    );
+    expect(foreignRes.status).toBe(400);
+    expect(((await foreignRes.json()) as { code?: string }).code).toBe("crop_not_found");
+
+    const reversedRes = await request(
+      "POST",
+      "/v1/plots",
+      {
+        ...DEFAULT_PLOT_PAYLOAD,
+        cropRotation: { cropId: ownCrop.id, fromDate: `${year}-12-31`, toDate: `${year}-01-01` },
+      },
+      jwt
+    );
+    expect(reversedRes.status).toBe(400);
+    expect(((await reversedRes.json()) as { code?: string }).code).toBe("invalid_date_range");
+
+    // both requests rolled back: no plot was created
+    const listRes = await request("GET", "/v1/plots", undefined, jwt);
+    expect(((await listRes.json()) as { data: { count: number } }).data.count).toBe(0);
+  });
+});
+
+describe("Crop for a usage code", () => {
+  beforeEach(cleanDb);
+
+  async function cropIdFor(jwt: string, usage: number): Promise<string | null> {
+    const res = await request("GET", `/v1/plots/cropForUsageCode?usage=${usage}`, undefined, jwt);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { data: { cropId: string | null } }).data.cropId;
+  }
+
+  it("finds a crop by default code, by rotation usage or by name, and creates nothing", async () => {
+    const { jwt } = await createUserWithFarm();
+    const wheat = await createCrop(jwt, { name: "Winterweizen", category: "grain", usage: 513 });
+    expect(await cropIdFor(jwt, 513)).toBe(wheat.id);
+
+    // a crop without default code, used with 616 on a rotation
+    const meadow = await createCrop(jwt, { name: "Meine Wiese", category: "grass" });
+    const plot = await createPlot(jwt);
+    await createCropRotation(jwt, plot.id, meadow.id, { ...thisYear, usage: 616 });
+    expect(await cropIdFor(jwt, 616)).toBe(meadow.id);
+
+    // no matching crop: null, and no crop was created
+    const cropCountBefore = (await getAdminDb().query.crops.findMany()).length;
+    expect(await cropIdFor(jwt, 801)).toBeNull();
+    expect((await getAdminDb().query.crops.findMany()).length).toBe(cropCountBefore);
   });
 });

@@ -22,10 +22,27 @@ export const plotSchema = z.object({
   currentCropRotation: cropRotationSchema.nullable(),
 });
 
+// A crop rotation created together with the plot, in the same transaction
+const createPlotCropRotationSchema = z.object({
+  cropId: z.string(),
+  fromDate: ez.dateIn(),
+  toDate: ez.dateIn(),
+  // undefined: the crop's default usage code
+  usage: z.number().int().nullable().optional(),
+  recurrence: z
+    .object({
+      interval: z.number().int().min(1).default(1),
+      until: ez.dateIn().optional(),
+    })
+    .optional(),
+});
+
 const createPlotSchema = z.object({
   name: z.string(),
   localId: z.string().optional(),
+  // older app versions: a current-year rotation with the farm's crop for this code. Ignored when cropRotation is set.
   usage: z.number().int().optional(),
+  cropRotation: createPlotCropRotationSchema.optional(),
   additionalUsages: z.string().optional(),
   cuttingDate: ez.dateIn().nullable().optional(),
   geometry: multiPolygonSchema,
@@ -77,6 +94,15 @@ export const getFarmPlotsEndpoint = plotsRead.build({
       result,
       count: result.length,
     };
+  },
+});
+
+export const getCropForUsageCodeEndpoint = plotsRead.build({
+  method: "get",
+  input: z.object({ usage: z.coerce.number().int() }),
+  output: z.object({ cropId: z.string().nullable() }),
+  handler: async ({ input, ctx: { plots, farmId } }) => {
+    return { cropId: await plots.findCropIdForUsageCode(farmId, input.usage) };
   },
 });
 

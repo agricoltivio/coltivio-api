@@ -1,7 +1,13 @@
 import { and, eq, getTableColumns, inArray, isNull, ne, SQL, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import escapeRegExp from "lodash/escapeRegExp";
-import { CropRotation, findActiveRotationOccurrence, rangesOverlap } from "../crop-rotations/crop-rotations";
+import {
+  checkRotationDateOrder,
+  cropDefaultUsageCodes,
+  CropRotation,
+  findActiveRotationOccurrence,
+  rangesOverlap,
+} from "../crop-rotations/crop-rotations";
 import { TFunction } from "i18next";
 import { RlsDb, Transaction } from "../db/db";
 import { CodedError } from "../errors";
@@ -25,7 +31,12 @@ import {
   isOverlayUsage,
   PlotOverlayInput,
 } from "./plot-overlays";
-import { createPlotsWithCrops, createRotationsForUsageCodes, PlotWithCropInput } from "./create-plots-with-crops";
+import {
+  createPlotsWithCrops,
+  createRotationsForUsageCodes,
+  findExistingCropsForUsageCodes,
+  PlotWithCropInput,
+} from "./create-plots-with-crops";
 import { repairedMultiPolygon } from "./plot-geometry";
 import { isKnownUsageCode } from "../crops/codeToCropsMapper";
 
@@ -43,6 +54,16 @@ export type PlotCreateInput = Omit<
   // Not stored on the plot: creating a plot with a usage code gives it a current-year rotation with the crop for that
   // code, the plot's usage code is then derived from that rotation. On update see updatePlot.
   usage?: number;
+  // An explicit crop rotation for the new plot. Wins over `usage`.
+  cropRotation?: PlotCreateCropRotationInput;
+};
+export type PlotCreateCropRotationInput = {
+  cropId: string;
+  fromDate: Date;
+  toDate: Date;
+  // undefined: the crop's default usage code
+  usage?: number | null;
+  recurrence?: { interval?: number; until?: Date };
 };
 export type PlotUpdateInput = Partial<Omit<PlotCreateInput, "archivedAt">> & { archived?: boolean };
 export type Plot = Omit<typeof plots.$inferSelect, "geometry" | "legacyUsage"> & {
@@ -165,6 +186,15 @@ async function copyActiveRotation(tx: Transaction, fromPlotId: string, toPlotIds
 
 export function plotsApi(rlsDb: RlsDb, t: TFunction) {
   return {
+    // The farm's existing crop for a usage code (e.g. of a parcel from the registry), to preselect it when a plot is
+    // created. Same lookup as for plots created with a usage code, but nothing is created: null without a match.
+    async findCropIdForUsageCode(farmId: string, usage: number): Promise<string | null> {
+      return rlsDb.rls(async (tx) => {
+        const { cropByCode } = await findExistingCropsForUsageCodes(tx, farmId, t, [usage]);
+        return cropByCode.get(usage)?.id ?? null;
+      });
+    },
+
     async createPlot(farmId: string, plotInput: PlotCreateInput): Promise<Plot> {
       const [plotId] = await this.createPlots(farmId, [plotInput]);
       const plot = await this.getPlotById(plotId);
@@ -177,7 +207,8 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
       return rlsDb.rls(async (tx) => {
         const createdPlotIds: string[] = [];
         const usageCodeEntries: { plotId: string; usage: number }[] = [];
-        for (const { usage, ...plotInput } of plotInputs) {
+        const explicitRotations: { plotId: string; rotation: PlotCreateCropRotationInput }[] = [];
+        for (const { usage, cropRotation, ...plotInput } of plotInputs) {
           const [plot] = await tx
             .insert(plots)
             .values({
@@ -192,9 +223,42 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
 
           await cutOutOfOverlappingPlots(tx, plot.id, plot.geom);
           createdPlotIds.push(plot.id);
-          if (usage !== undefined) usageCodeEntries.push({ plotId: plot.id, usage });
+          if (cropRotation) explicitRotations.push({ plotId: plot.id, rotation: cropRotation });
+          else if (usage !== undefined) usageCodeEntries.push({ plotId: plot.id, usage });
         }
         await createRotationsForUsageCodes(tx, farmId, t, usageCodeEntries);
+
+        // Explicit rotations: the plot is new, so there is nothing to overlap with, only the date order to check
+        for (const { plotId, rotation } of explicitRotations) {
+          const recurrence = rotation.recurrence
+            ? { interval: rotation.recurrence.interval ?? 1, until: rotation.recurrence.until ?? null }
+            : null;
+          checkRotationDateOrder({ fromDate: rotation.fromDate, toDate: rotation.toDate, recurrence });
+          // through RLS: a crop of another farm is not found
+          const crop = await tx.query.crops.findFirst({ where: { id: rotation.cropId }, columns: { id: true } });
+          if (!crop) {
+            throw new CodedError("crop_not_found", "Crop not found");
+          }
+          const defaultUsageCodes = await cropDefaultUsageCodes(tx, [rotation.cropId]);
+          const [createdRotation] = await tx
+            .insert(cropRotations)
+            .values({
+              plotId,
+              cropId: rotation.cropId,
+              fromDate: rotation.fromDate,
+              toDate: rotation.toDate,
+              usage: rotation.usage !== undefined ? rotation.usage : (defaultUsageCodes.get(rotation.cropId) ?? null),
+              ...farmIdColumnValue,
+            })
+            .returning({ id: cropRotations.id });
+          if (recurrence) {
+            await tx.insert(cropRotationYearlyRecurrences).values({
+              cropRotationId: createdRotation.id,
+              ...farmIdColumnValue,
+              ...recurrence,
+            });
+          }
+        }
         return createdPlotIds;
       });
     },
