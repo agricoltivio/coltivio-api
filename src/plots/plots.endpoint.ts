@@ -166,7 +166,8 @@ export const commitPlotShapefileImportEndpoint = plotsWrite.build({
     .object({
       // format name from the preview, stored as the source of the overlays
       format: z.string(),
-      rows: z.array(createPlotSchema),
+      // rotations come from the usage codes here (createPlotsWithCrops), an explicit one isn't supported
+      rows: z.array(createPlotSchema.omit({ cropRotation: true })),
       overlays: z.array(shapefileImportOverlaySchema).default([]),
     })
     .refine((body) => body.rows.length + body.overlays.length > 0, { message: "nothing to import" }),
