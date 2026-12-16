@@ -541,9 +541,14 @@ describe("Plot create with a crop rotation", () => {
   it("takes a sent usage code, also null, and works without recurrence", async () => {
     const { jwt } = await createUserWithFarm();
     const crop = await createCrop(jwt, { name: "Naturwiese extensiv", category: "grass", usage: 611 });
-    const withCode = await createPlot(jwt, { name: "A", cropRotation: { cropId: crop.id, ...thisYear, usage: 612 } });
+    const withCode = await createPlot(jwt, {
+      name: "A",
+      cropRotation: { cropId: crop.id, ...thisYear, usage: 612, sowingDate: `${year}-04-15` },
+    });
     expect((await getPlot(jwt, withCode.id)).usage).toBe(612);
-    expect((await getPlotRotations(withCode.id))[0].recurrence).toBeNull();
+    const [withCodeRotation] = await getPlotRotations(withCode.id);
+    expect(withCodeRotation.recurrence).toBeNull();
+    expect(withCodeRotation.sowingDate?.toISOString().slice(0, 10)).toBe(`${year}-04-15`);
 
     const withoutCode = await createPlot(jwt, {
       name: "B",
@@ -606,7 +611,7 @@ describe("Crop for a usage code", () => {
   }
 
   it("finds a crop by default code, by rotation usage or by name, and creates nothing", async () => {
-    const { jwt } = await createUserWithFarm();
+    const { jwt, farmId } = await createUserWithFarm();
     const wheat = await createCrop(jwt, { name: "Winterweizen", category: "grain", usage: 513 });
     expect(await cropIdFor(jwt, 513)).toBe(wheat.id);
 
@@ -615,6 +620,19 @@ describe("Crop for a usage code", () => {
     const plot = await createPlot(jwt);
     await createCropRotation(jwt, plot.id, meadow.id, { ...thisYear, usage: 616 });
     expect(await cropIdFor(jwt, 616)).toBe(meadow.id);
+
+    // a crop with the name the code maps to (Naturwiese for all meadow codes), without default code. Farm creation
+    // may already have created it
+    const existingNaturwiese = await getAdminDb().query.crops.findFirst({
+      where: { farmId, name: "Naturwiese" },
+    });
+    const naturwieseId =
+      existingNaturwiese?.id ?? (await createCrop(jwt, { name: "Naturwiese", category: "grass" })).id;
+    expect(await cropIdFor(jwt, 613)).toBe(naturwieseId);
+
+    // a code outside the federal list: no suggestion, not the farm's "unknown" crop
+    await createCrop(jwt, { name: "Unbekannt" });
+    expect(await cropIdFor(jwt, 12345)).toBeNull();
 
     // no matching crop: null, and no crop was created
     const cropCountBefore = (await getAdminDb().query.crops.findMany()).length;

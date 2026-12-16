@@ -29,6 +29,7 @@ const createPlotCropRotationSchema = z.object({
   toDate: ez.dateIn(),
   // undefined: the crop's default usage code
   usage: z.number().int().nullable().optional(),
+  sowingDate: ez.dateIn().optional(),
   recurrence: z
     .object({
       interval: z.number().int().min(1).default(1),
