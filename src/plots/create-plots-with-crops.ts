@@ -61,40 +61,13 @@ export async function createRotationsForUsageCodes(
 ): Promise<void> {
   if (entries.length === 0) return;
 
-  const farmCrops = await tx
-    .select({ id: crops.id, name: crops.name, usage: crops.usage })
-    .from(crops)
-    .where(eq(crops.farmId, farmId));
-  const cropByCode = new Map<number, { id: string; usage: number | null }>();
-  // a crop with this default usage code wins over a crop with the same name
-  for (const crop of farmCrops) {
-    if (crop.usage !== null) cropByCode.set(crop.usage, crop);
-  }
-  // next, a crop the farm already grows with this code on a rotation (e.g. a renamed Naturwiese, or one named in
-  // another language), so the name lookup below doesn't create a duplicate. The most used crop per code wins.
-  const rotationCodes = await tx
-    .select({ cropId: cropRotations.cropId, usage: cropRotations.usage, rotationCount: count() })
-    .from(cropRotations)
-    .where(and(eq(cropRotations.farmId, farmId), isNotNull(cropRotations.usage)))
-    .groupBy(cropRotations.cropId, cropRotations.usage)
-    .orderBy(desc(count()));
-  for (const rotationCode of rotationCodes) {
-    const crop = farmCrops.find((farmCrop) => farmCrop.id === rotationCode.cropId);
-    if (rotationCode.usage !== null && crop && !cropByCode.has(rotationCode.usage)) {
-      cropByCode.set(rotationCode.usage, crop);
-    }
-  }
-
   const codes = entries.map((entry) => entry.usage ?? UNKNOWN_CROP_CODE);
+  const { farmCrops, cropByCode } = await findExistingCropsForUsageCodes(tx, farmId, t, codes);
+
+  // codes without an existing crop: create the crop like on farm creation
   const missingCodes = [...new Set(codes.filter((code) => !cropByCode.has(code)))];
   for (const mapped of mapCodesToCrops(missingCodes, t)) {
     const { codes: mappedCodes, ...cropInput } = mapped;
-    // same crop name already on the farm (e.g. Naturwiese): reuse it, the rotations carry the codes
-    const existing = farmCrops.find((crop) => crop.name === mapped.name);
-    if (existing) {
-      for (const code of mappedCodes) cropByCode.set(code, existing);
-      continue;
-    }
     const [created] = await tx
       .insert(crops)
       .values({ ...cropInput, farmId })
@@ -129,4 +102,49 @@ export async function createRotationsForUsageCodes(
       interval: 1,
     }))
   );
+}
+
+type FarmCrop = { id: string; name: string; usage: number | null };
+
+// The farm's existing crop per usage code, without creating any: a crop with this default code, else the crop the
+// farm most often uses with this code on a rotation, else a crop with the name the code maps to (e.g. Naturwiese).
+// Used to create rotations for usage codes and to suggest a crop when a plot is created from a parcel.
+export async function findExistingCropsForUsageCodes(
+  tx: Transaction,
+  farmId: string,
+  t: TFunction,
+  codes: number[]
+): Promise<{ farmCrops: FarmCrop[]; cropByCode: Map<number, FarmCrop> }> {
+  const farmCrops: FarmCrop[] = await tx
+    .select({ id: crops.id, name: crops.name, usage: crops.usage })
+    .from(crops)
+    .where(eq(crops.farmId, farmId));
+  const cropByCode = new Map<number, FarmCrop>();
+  // a crop with this default usage code wins over a crop with the same name
+  for (const crop of farmCrops) {
+    if (crop.usage !== null) cropByCode.set(crop.usage, crop);
+  }
+  // next, a crop the farm already grows with this code on a rotation (e.g. a renamed Naturwiese, or one named in
+  // another language), so the name lookup below doesn't create a duplicate. The most used crop per code wins.
+  const rotationCodes = await tx
+    .select({ cropId: cropRotations.cropId, usage: cropRotations.usage, rotationCount: count() })
+    .from(cropRotations)
+    .where(and(eq(cropRotations.farmId, farmId), isNotNull(cropRotations.usage)))
+    .groupBy(cropRotations.cropId, cropRotations.usage)
+    .orderBy(desc(count()));
+  for (const rotationCode of rotationCodes) {
+    const crop = farmCrops.find((farmCrop) => farmCrop.id === rotationCode.cropId);
+    if (rotationCode.usage !== null && crop && !cropByCode.has(rotationCode.usage)) {
+      cropByCode.set(rotationCode.usage, crop);
+    }
+  }
+  // last, the same crop name already on the farm (e.g. Naturwiese): reused, the rotations carry the codes
+  const missingCodes = [...new Set(codes.filter((code) => !cropByCode.has(code)))];
+  for (const mapped of mapCodesToCrops(missingCodes, t)) {
+    const existing = farmCrops.find((crop) => crop.name === mapped.name);
+    if (existing) {
+      for (const code of mapped.codes) cropByCode.set(code, existing);
+    }
+  }
+  return { farmCrops, cropByCode };
 }

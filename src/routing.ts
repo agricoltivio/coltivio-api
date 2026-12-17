@@ -231,6 +231,7 @@ import {
 } from "./crops/crops.endpoint";
 import {
   createPlotEndpoint,
+  getCropForUsageCodeEndpoint,
   deletePlotEndpoint,
   getFarmPlotsEndpoint,
   getPlotByIdEndpoint,
@@ -604,6 +605,7 @@ export const routing: Routing = {
         get: getFarmPlotsEndpoint,
         post: createPlotEndpoint,
       },
+      cropForUsageCode: getCropForUsageCodeEndpoint,
       import: {
         preview: previewPlotShapefileImportEndpoint,
         commit: commitPlotShapefileImportEndpoint,
