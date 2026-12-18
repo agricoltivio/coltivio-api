@@ -664,6 +664,53 @@ describe("invoice.payment_succeeded", () => {
     expect(emailSpy).not.toHaveBeenCalled();
   });
 
+  it("subscription_create after payment_action_required (TWINT) — failed row becomes the succeeded payment", async () => {
+    const { userId } = await createTestUser("c1c@test.com", "password123");
+    await insertSubscription(userId, "sub_c1c");
+    const api = membershipApi(adminOnlyDb);
+
+    const sub = makeStripeSubscription({ id: "sub_c1c" });
+    mockGetStripe.mockReturnValue(buildStripeMock({ subscription: sub }));
+
+    // TWINT needs a confirmation in the app: Stripe reports the invoice as failed first,
+    // then the same invoice succeeds once the user confirmed.
+    await api.handleWebhookEvent(makeInvoiceFailedEvent("sub_c1c", "in_c1c"));
+    await api.handleWebhookEvent(
+      makeInvoiceSucceededEvent("sub_c1c", "in_c1c", { billing_reason: "subscription_create" })
+    );
+
+    const db = getAdminDb();
+    const payments = await db.query.membershipPayments.findMany({ where: { userId } });
+    expect(payments).toHaveLength(1);
+    expect(payments[0]?.status).toBe("succeeded");
+    expect(payments[0]?.periodEnd.getTime()).toBeGreaterThan(Date.now());
+    expect(emailSpy).toHaveBeenCalledTimes(1);
+    expect(emailSpy.mock.calls[0]?.[0]?.subject).toContain("Willkommen");
+  });
+
+  it("succeeded payment is not overwritten by a later succeeded event for the same invoice", async () => {
+    const { userId } = await createTestUser("c1d@test.com", "password123");
+    await insertSubscription(userId, "sub_c1d");
+    const recordedPeriodEnd = daysFromNow(365);
+    await insertPayment(userId, recordedPeriodEnd, {
+      stripePaymentId: "in_c1d",
+      stripeSubscriptionId: "sub_c1d",
+    });
+    const api = membershipApi(adminOnlyDb);
+
+    const sub = makeStripeSubscription({ id: "sub_c1d" });
+    mockGetStripe.mockReturnValue(buildStripeMock({ subscription: sub }));
+
+    await api.handleWebhookEvent(
+      makeInvoiceSucceededEvent("sub_c1d", "in_c1d", { billing_reason: "subscription_create" })
+    );
+
+    const db = getAdminDb();
+    const payment = await db.query.membershipPayments.findFirst({ where: { stripePaymentId: "in_c1d" } });
+    expect(payment?.periodEnd.getTime()).toBe(recordedPeriodEnd.getTime());
+    expect(emailSpy).not.toHaveBeenCalled();
+  });
+
   it("subscription_cycle after $0 sends first payment email", async () => {
     const { userId } = await createTestUser("c2@test.com", "password123");
     await insertSubscription(userId, "sub_c2");
