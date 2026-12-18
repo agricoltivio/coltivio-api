@@ -298,7 +298,11 @@ function makeInvoiceSucceededEvent(
   } as unknown as Stripe.Event;
 }
 
-function makeInvoiceFailedEvent(subId: string, invoiceId: string): Stripe.Event {
+function makeInvoiceFailedEvent(
+  subId: string,
+  invoiceId: string,
+  overrides: Record<string, unknown> = {}
+): Stripe.Event {
   return {
     type: "invoice.payment_failed",
     data: {
@@ -307,6 +311,7 @@ function makeInvoiceFailedEvent(subId: string, invoiceId: string): Stripe.Event 
         amount_due: 29000,
         currency: "chf",
         parent: { subscription_details: { subscription: subId } },
+        ...overrides,
       },
     },
   } as unknown as Stripe.Event;
@@ -664,6 +669,58 @@ describe("invoice.payment_succeeded", () => {
     expect(emailSpy).not.toHaveBeenCalled();
   });
 
+  it("subscription_create after payment_action_required (TWINT) — failed row becomes the succeeded payment", async () => {
+    const { userId } = await createTestUser("c1c@test.com", "password123");
+    await insertSubscription(userId, "sub_c1c");
+    const api = membershipApi(adminOnlyDb);
+
+    const sub = makeStripeSubscription({ id: "sub_c1c" });
+    mockGetStripe.mockReturnValue(buildStripeMock({ subscription: sub }));
+
+    // TWINT needs a confirmation in the app: Stripe reports the invoice as failed first,
+    // then the same invoice succeeds once the user confirmed.
+    await api.handleWebhookEvent(
+      makeInvoiceFailedEvent("sub_c1c", "in_c1c", { billing_reason: "subscription_create" })
+    );
+    const failedAt = new Date();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await api.handleWebhookEvent(
+      makeInvoiceSucceededEvent("sub_c1c", "in_c1c", { billing_reason: "subscription_create" })
+    );
+
+    const db = getAdminDb();
+    const payments = await db.query.membershipPayments.findMany({ where: { userId } });
+    expect(payments).toHaveLength(1);
+    expect(payments[0]?.status).toBe("succeeded");
+    expect(payments[0]?.periodEnd.getTime()).toBeGreaterThan(Date.now());
+    expect(payments[0]?.createdAt.getTime()).toBeGreaterThan(failedAt.getTime());
+    expect(emailSpy).toHaveBeenCalledTimes(1);
+    expect(emailSpy.mock.calls[0]?.[0]?.subject).toContain("Willkommen");
+  });
+
+  it("succeeded payment is not overwritten by a later succeeded event for the same invoice", async () => {
+    const { userId } = await createTestUser("c1d@test.com", "password123");
+    await insertSubscription(userId, "sub_c1d");
+    const recordedPeriodEnd = daysFromNow(365);
+    await insertPayment(userId, recordedPeriodEnd, {
+      stripePaymentId: "in_c1d",
+      stripeSubscriptionId: "sub_c1d",
+    });
+    const api = membershipApi(adminOnlyDb);
+
+    const sub = makeStripeSubscription({ id: "sub_c1d" });
+    mockGetStripe.mockReturnValue(buildStripeMock({ subscription: sub }));
+
+    await api.handleWebhookEvent(
+      makeInvoiceSucceededEvent("sub_c1d", "in_c1d", { billing_reason: "subscription_create" })
+    );
+
+    const db = getAdminDb();
+    const payment = await db.query.membershipPayments.findFirst({ where: { stripePaymentId: "in_c1d" } });
+    expect(payment?.periodEnd.getTime()).toBe(recordedPeriodEnd.getTime());
+    expect(emailSpy).not.toHaveBeenCalled();
+  });
+
   it("subscription_cycle after $0 sends first payment email", async () => {
     const { userId } = await createTestUser("c2@test.com", "password123");
     await insertSubscription(userId, "sub_c2");
@@ -767,6 +824,29 @@ describe("invoice.payment_failed", () => {
     expect(emailSpy).toHaveBeenCalledTimes(1);
     expect(emailSpy.mock.calls[0]?.[0]?.to?.[0]?.email).toBe("d1@test.com");
     expect(emailSpy.mock.calls[0]?.[0]?.subject).toContain("Zahlung fehlgeschlagen");
+  });
+
+  it("subscription_create of a returning member — failed row, but no notification and no email", async () => {
+    const { userId } = await createTestUser("d1b@test.com", "password123");
+    await insertSubscription(userId, "sub_d1b");
+    // Expired earlier membership: a returning member starting a new subscription
+    await insertPayment(userId, daysFromNow(-30), {
+      stripePaymentId: "in_d1b_old",
+      stripeSubscriptionId: "sub_d1b_old",
+    });
+    const api = membershipApi(adminOnlyDb);
+    mockGetStripe.mockReturnValue(buildStripeMock({}));
+
+    await api.handleWebhookEvent(
+      makeInvoiceFailedEvent("sub_d1b", "in_d1b_new", { billing_reason: "subscription_create" })
+    );
+
+    const db = getAdminDb();
+    const failedPayment = await db.query.membershipPayments.findFirst({ where: { userId, status: "failed" } });
+    expect(failedPayment).toBeDefined();
+    const notification = await db.query.membershipExpiryNotifications.findFirst({ where: { userId } });
+    expect(notification).toBeUndefined();
+    expect(emailSpy).not.toHaveBeenCalled();
   });
 
   it("idempotency — firing twice sends email only once", async () => {
