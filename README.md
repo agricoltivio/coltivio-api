@@ -6,7 +6,7 @@ Built with Express, Drizzle ORM, Zod validation, and Supabase (GoTrue auth + Pos
 
 ## License
 
-Licensed under the [GNU Affero General Public License v3.0](LICENSE-AGPL) with an additional app-store distribution permission and a trademark term. The licensor is Verein AgriColtivio. See [LICENSE](LICENSE) for the full terms and [CLA.md](CLA.md) for contributions.
+Licensed under the [GNU Affero General Public License v3.0](LICENSE) with an additional app-store distribution permission and a trademark term. The licensor is Verein AgriColtivio. See [NOTICE](NOTICE) for these terms and [CLA.md](CLA.md) for contributions.
 
 ## Prerequisites
 
