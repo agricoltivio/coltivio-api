@@ -1,10 +1,21 @@
-import { describe, it, expect } from "@jest/globals";
+import { describe, it, expect, beforeAll } from "@jest/globals";
 import ExcelJS from "exceljs";
+import i18next, { TFunction } from "i18next";
 import JSZip from "jszip";
-import type { TFunction } from "i18next";
+import de from "../../resources/locales/de.json";
 import { loadImportWorksheet } from "./import-workbook";
 
-const t = ((key: string) => key) as unknown as TFunction;
+let t: TFunction;
+
+beforeAll(async () => {
+  const instance = i18next.createInstance();
+  await instance.init({
+    resources: { de: { translation: de } },
+    lng: "de",
+    fallbackLng: "de",
+  });
+  t = instance.t;
+});
 
 async function buildWorkbookWithSheetXml(sheetXml: string): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
