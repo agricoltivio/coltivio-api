@@ -175,23 +175,61 @@ const shapefileFormats: ShapefileFormat[] = [kulPolyFormat, acordaFormat, geomet
 
 const SHAPE_TYPE_NULL = 0;
 const POLYGON_SHAPE_TYPES = [5, 15, 25]; // Polygon, PolygonZ, PolygonM (x/y layout is identical)
+const MAX_SHAPES = 50_000;
+const MAX_PARTS_PER_SHAPE = 10_000;
+const MAX_POINTS_PER_SHAPE = 200_000;
 
 function parseShp(buffer: Buffer): { rings: number[][][] }[] {
-  const fileLengthInBytes = Math.min(buffer.readInt32BE(24) * 2, buffer.length);
+  const fileLengthWords = buffer.readInt32BE(24);
+  if (fileLengthWords < 50) {
+    throw createHttpError(400, "Shapefile header has an invalid file length");
+  }
+  const fileLengthInBytes = Math.min(fileLengthWords * 2, buffer.length);
   const records: { rings: number[][][] }[] = [];
   let offset = 100;
   while (offset + 8 <= fileLengthInBytes) {
-    const contentLengthInBytes = buffer.readInt32BE(offset + 4) * 2;
+    if (records.length >= MAX_SHAPES) {
+      throw createHttpError(400, "Shapefile contains too many records");
+    }
+    const contentLengthWords = buffer.readInt32BE(offset + 4);
+    const contentLengthInBytes = contentLengthWords * 2;
     const contentStart = offset + 8;
+    // Every non-empty SHP record starts with a 4-byte shapeType (2 words); require positive length so offset advances.
+    if (contentLengthWords < 2 || contentStart + contentLengthInBytes > fileLengthInBytes) {
+      throw createHttpError(400, "Shapefile record length is invalid");
+    }
     const shapeType = buffer.readInt32LE(contentStart);
     if (shapeType === SHAPE_TYPE_NULL) {
       records.push({ rings: [] });
     } else if (POLYGON_SHAPE_TYPES.includes(shapeType)) {
+      if (contentLengthInBytes < 44) {
+        throw createHttpError(400, "Shapefile polygon record is truncated");
+      }
       const numberOfParts = buffer.readInt32LE(contentStart + 36);
       const numberOfPoints = buffer.readInt32LE(contentStart + 40);
+      if (
+        numberOfParts < 0 ||
+        numberOfParts > MAX_PARTS_PER_SHAPE ||
+        numberOfPoints < 0 ||
+        numberOfPoints > MAX_POINTS_PER_SHAPE
+      ) {
+        throw createHttpError(400, "Shapefile polygon part or point count is invalid");
+      }
+      const requiredBytes = 44 + numberOfParts * 4 + numberOfPoints * 16;
+      if (requiredBytes > contentLengthInBytes) {
+        throw createHttpError(400, "Shapefile polygon geometry exceeds record bounds");
+      }
       const partStartIndexes: number[] = [];
       for (let partIndex = 0; partIndex < numberOfParts; partIndex++) {
-        partStartIndexes.push(buffer.readInt32LE(contentStart + 44 + partIndex * 4));
+        const partStart = buffer.readInt32LE(contentStart + 44 + partIndex * 4);
+        if (
+          partStart < 0 ||
+          partStart > numberOfPoints ||
+          (partIndex > 0 && partStart < partStartIndexes[partIndex - 1])
+        ) {
+          throw createHttpError(400, "Shapefile polygon part index is out of bounds");
+        }
+        partStartIndexes.push(partStart);
       }
       const pointsStart = contentStart + 44 + numberOfParts * 4;
       const rings: number[][][] = [];
@@ -219,6 +257,16 @@ function parseDbf(buffer: Buffer, encoding: string): { fieldNames: string[]; rec
   const headerLength = buffer.readUInt16LE(8);
   const recordLength = buffer.readUInt16LE(10);
 
+  if (headerLength < 32 || headerLength > buffer.length) {
+    throw createHttpError(400, "Shapefile DBF header length is invalid");
+  }
+  if (numberOfRecords > MAX_SHAPES) {
+    throw createHttpError(400, "Shapefile DBF contains too many records");
+  }
+  if (numberOfRecords > 0 && (recordLength < 1 || headerLength + numberOfRecords * recordLength > buffer.length)) {
+    throw createHttpError(400, "Shapefile DBF record length or count exceeds file size");
+  }
+
   let decoder: TextDecoder;
   try {
     decoder = new TextDecoder(encoding);
@@ -227,15 +275,21 @@ function parseDbf(buffer: Buffer, encoding: string): { fieldNames: string[]; rec
   }
 
   const fields: { name: string; length: number }[] = [];
+  let totalFieldBytes = 1; // deletion flag byte
   for (
     let descriptorOffset = 32;
-    buffer[descriptorOffset] !== 0x0d && descriptorOffset < headerLength;
+    descriptorOffset + 32 <= headerLength && buffer[descriptorOffset] !== 0x0d;
     descriptorOffset += 32
   ) {
     const nameBytes = buffer.subarray(descriptorOffset, descriptorOffset + 11);
     const nullIndex = nameBytes.indexOf(0);
     const name = nameBytes.subarray(0, nullIndex === -1 ? 11 : nullIndex).toString("latin1");
-    fields.push({ name, length: buffer[descriptorOffset + 16] });
+    const length = buffer[descriptorOffset + 16];
+    totalFieldBytes += length;
+    fields.push({ name, length });
+  }
+  if (numberOfRecords > 0 && totalFieldBytes > recordLength) {
+    throw createHttpError(400, "Shapefile DBF field descriptors exceed record length");
   }
 
   const records: Record<string, string>[] = [];
