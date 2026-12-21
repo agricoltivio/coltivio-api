@@ -145,7 +145,7 @@ const checkAnimalInputSchema = z.object({
 
 const fecSampleInputSchema = z.object({
   label: z.string().optional().nullable(),
-  animalIds: z.array(z.string()).min(1).max(2000),
+  animalIds: z.array(z.string()).min(1).max(10000),
   results: z
     .array(fecResultInputSchema)
     .max(50)
@@ -159,7 +159,7 @@ const checkFieldsSchema = z.object({
   date: ez.dateIn(),
   name: z.string().optional().nullable(),
   method: parasiteCheckMethodSchema,
-  animals: z.array(checkAnimalInputSchema).min(1).max(2000),
+  animals: z.array(checkAnimalInputSchema).min(1).max(10000),
   fecSamples: z.array(fecSampleInputSchema).max(200).optional(),
   labName: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),

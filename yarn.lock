@@ -3941,10 +3941,10 @@ express-fileupload@^1.5.2:
   dependencies:
     busboy "^1.6.0"
 
-express-zod-api@^28.7.11:
-  version "28.7.11"
-  resolved "https://registry.yarnpkg.com/express-zod-api/-/express-zod-api-28.7.11.tgz#6594fbfe3d5af7561782b59417f88e08deb9bab7"
-  integrity sha512-fDsHe+q9f3bvN6MtvY0/nSApZgp2ohVLtD7rQ/ZVLL3xjP4TMchSuVkRRhASkdYX8qIse/fxYBEw8iBGGODVkw==
+express-zod-api@~28.4.0:
+  version "28.4.0"
+  resolved "https://registry.yarnpkg.com/express-zod-api/-/express-zod-api-28.4.0.tgz#3f0cc057848d773376abe2a001cd1b1ae7a708cb"
+  integrity sha512-3crekJvpxsr8bsz5qFGxwNqLIiq38b48UAYDpuWzp+bnNSlBa168b52vtXiTb35smTPaMYLt7CQ8vuti72qlZA==
   dependencies:
     ansis "^4.2.0"
     node-mocks-http "^1.17.2"

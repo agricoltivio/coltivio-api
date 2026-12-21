@@ -49,7 +49,7 @@ export const treatmentWithRelationsSchema = treatmentSchema.extend({
 });
 
 const createTreatmentSchema = z.object({
-  animalIds: z.array(z.string()).min(1).max(2000),
+  animalIds: z.array(z.string()).min(1).max(10000),
   drugId: z.string().optional().nullable(),
   startDate: ez.dateIn(),
   endDate: ez.dateIn(),
@@ -70,12 +70,12 @@ const createTreatmentSchema = z.object({
   // latest weight entry on or before startDate and dose × weight for per-kg doses.
   animalWeights: z
     .array(z.object({ animalId: z.string(), weightKg: z.number().positive().nullable() }))
-    .max(2000)
+    .max(10000)
     .optional(),
   // Effective amount per animal. Without animalWeights only the amounts entered by hand, the rest is computed.
   effectiveDoseOverrides: z
     .array(z.object({ animalId: z.string(), effectiveDoseValue: z.number().nonnegative().nullable() }))
-    .max(2000)
+    .max(10000)
     .optional(),
 });
 
