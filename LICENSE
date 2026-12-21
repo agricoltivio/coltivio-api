@@ -1,41 +1,45 @@
-Commons Clause License Condition v1.0
+Coltivio
+Copyright (C) 2025-2026 Verein AgriColtivio, Braggio (Calanca), Switzerland
 
-The Software is provided to you by the Licensor under the License, as
-defined below, subject to the following condition.
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation.
 
-Without limiting other conditions in the License, the grant of rights
-under the License will not include, and the License does not grant to
-you, the right to Sell the Software.
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 
-For purposes of the foregoing, "Sell" means practicing any or all of
-the rights granted to you under the License to provide to third parties,
-for a fee or other consideration (including without limitation fees for
-hosting or consulting/support services related to the Software), a
-product or service whose value derives, entirely or substantially, from
-the functionality of the Software. Any license notice or attribution
-required by the License must also include this Commons Clause License
-Condition notice.
+The full text of the License is in the file LICENSE-AGPL, and is also available
+at <https://www.gnu.org/licenses/agpl-3.0.html>.
 
-Software: Coltivio API
-License: GNU Affero General Public License v3.0 (AGPL-3.0)
-Licensor: Coltivio
 
----
+ADDITIONAL PERMISSION under section 7 of the GNU Affero General Public License
 
-Additional Terms:
+The copyright holder grants you permission to convey the Program in object-code
+form through application distribution platforms operated by third parties,
+including but not limited to the Apple App Store and Google Play, and to accept
+the terms such platforms require for that distribution, even where those terms
+would otherwise constitute further restrictions within the meaning of section 10
+of this License.
 
-1. Trademark: The name "Coltivio" and any related branding may not be
-   used without explicit permission from the Coltivio project.
+This permission does not relieve you of the obligation to make the Corresponding
+Source of the conveyed object code available under this License, and it grants
+no additional rights to the platform operator.
 
-2. Contributions: By contributing to this project, you agree that your
-   contributions will be licensed under the same terms.
 
----
+ADDITIONAL TERMS under sections 7(c) and 7(e) of the License -- Trademarks
 
-The full text of the GNU Affero General Public License v3.0 is available at:
-https://www.gnu.org/licenses/agpl-3.0.html
+"Coltivio" and "AgriColtivio", together with the associated logos and wordmarks,
+are trademarks of Verein AgriColtivio. This License grants no permission to use
+them. Modified versions must be conveyed under a name that is not confusingly
+similar, and must not state or imply endorsement by, or affiliation with, Verein
+AgriColtivio.
 
-The underlying license (AGPL-3.0) applies in full, except as modified
-by the Commons Clause condition above. In the event of a conflict
-between the Commons Clause and the AGPL-3.0, the Commons Clause
-takes precedence.
+
+CONTRIBUTIONS
+
+Contributions are accepted under the Coltivio Contributor License Agreement, see
+CONTRIBUTING.md and CLA.md. Contributors retain copyright in their contributions
+and grant Verein AgriColtivio a perpetual, worldwide, irrevocable, sublicensable
+license to use, modify and distribute them, including under future licenses
+adopted by the association's general assembly under Art. 15 of its statutes.
