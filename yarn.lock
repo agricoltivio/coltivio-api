@@ -767,13 +767,6 @@
     "@eslint/core" "^1.1.1"
     levn "^0.4.1"
 
-"@express-zod-api/zod-plugin@^3.0.0":
-  version "3.0.0"
-  resolved "https://registry.yarnpkg.com/@express-zod-api/zod-plugin/-/zod-plugin-3.0.0.tgz#2054792797d2c0a87e2056cf96682ab3f199cf96"
-  integrity sha512-XWde6CYRSg7ijErfgBRnx1sANS4f3izlFS/6NjtIKdJit3LnUZjyUFLFcbhShfJzQsIJIwPMFyxAknhqYojYKg==
-  dependencies:
-    ramda "^0.32.0"
-
 "@fast-csv/format@4.3.5":
   version "4.3.5"
   resolved "https://registry.yarnpkg.com/@fast-csv/format/-/format-4.3.5.tgz#90d83d1b47b6aaf67be70d6118f84f3e12ee1ff3"
@@ -3948,12 +3941,11 @@ express-fileupload@^1.5.2:
   dependencies:
     busboy "^1.6.0"
 
-express-zod-api@^26.3.1:
-  version "26.3.1"
-  resolved "https://registry.yarnpkg.com/express-zod-api/-/express-zod-api-26.3.1.tgz#a9546aa9b256ec04d49216b92010e563e9d573ab"
-  integrity sha512-GeJ0mwyDkJuCybwIOlituWvU03kxMfuQDrqjgZTL8w4+KcvczDn52vrexoKeX8h5qlDx8kyqkVG9g8NHtKuGzg==
+express-zod-api@^28.7.11:
+  version "28.7.11"
+  resolved "https://registry.yarnpkg.com/express-zod-api/-/express-zod-api-28.7.11.tgz#6594fbfe3d5af7561782b59417f88e08deb9bab7"
+  integrity sha512-fDsHe+q9f3bvN6MtvY0/nSApZgp2ohVLtD7rQ/ZVLL3xjP4TMchSuVkRRhASkdYX8qIse/fxYBEw8iBGGODVkw==
   dependencies:
-    "@express-zod-api/zod-plugin" "^3.0.0"
     ansis "^4.2.0"
     node-mocks-http "^1.17.2"
     openapi3-ts "^4.5.0"
