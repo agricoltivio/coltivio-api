@@ -50,8 +50,8 @@ Open an issue on GitHub. For security vulnerabilities, please email the maintain
 
 Coltivio is published under the GNU Affero General Public License, version 3,
 with an additional app-store distribution permission and a trademark term. See
-[LICENSE](LICENSE) for the full terms and [LICENSE-AGPL](LICENSE-AGPL) for the
-AGPL text.
+[NOTICE](NOTICE) for these additional terms and [LICENSE](LICENSE) for the AGPL
+text.
 
 Contributions are accepted under the Coltivio Contributor License Agreement,
 see [CLA.md](CLA.md). In short: you keep the copyright in your contribution, and

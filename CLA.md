@@ -26,7 +26,7 @@ This license expressly includes the right of the Association to distribute Your
 Contribution under any license adopted for the project by the Association's
 general assembly in accordance with Art. 15 of its statutes, and to grant
 additional permissions such as the app-store distribution permission set out in
-the project's LICENSE file.
+the project's NOTICE file.
 
 **3. Patent License.**
 You grant to the Association and to recipients of software distributed by the
