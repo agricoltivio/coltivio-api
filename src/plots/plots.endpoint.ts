@@ -223,13 +223,13 @@ const splitPlotInputSchema = z.discriminatedUnion("strategy", [
     originalPlotName: z.string().optional(),
     // archive the kept original plot, which has no area left
     archiveReference: z.boolean().optional(),
-    subPlots: z.array(subPlotSchema).min(1),
+    subPlots: z.array(subPlotSchema).min(1).max(100),
   }),
   z.object({
     plotId: z.string(),
     strategy: z.literal("delete_and_migrate"),
     migrateToIndex: z.number().int().min(0),
-    subPlots: z.array(subPlotSchema).min(1),
+    subPlots: z.array(subPlotSchema).min(1).max(100),
   }),
 ]);
 
@@ -249,7 +249,7 @@ const mergePlotsInputSchema = z.discriminatedUnion("strategy", [
     strategy: z.literal("keep_reference"),
     // archive the kept source plots, which have no area left
     archiveReference: z.boolean().optional(),
-    plotIds: z.array(z.string()).min(2),
+    plotIds: z.array(z.string()).min(2).max(100),
     name: z.string(),
     localId: z.string().optional(),
     // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds
@@ -261,7 +261,7 @@ const mergePlotsInputSchema = z.discriminatedUnion("strategy", [
   }),
   z.object({
     strategy: z.literal("delete_and_migrate"),
-    plotIds: z.array(z.string()).min(2),
+    plotIds: z.array(z.string()).min(2).max(100),
     name: z.string(),
     localId: z.string().optional(),
     // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds

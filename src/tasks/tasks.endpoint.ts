@@ -70,7 +70,7 @@ export const taskWithLinksSchema = taskSchema.extend({
 const taskRecurrenceInputSchema = z.object({
   frequency: frequencySchema,
   interval: z.number().int().positive().default(1),
-  byWeekday: z.array(weekdaySchema).optional(),
+  byWeekday: z.array(weekdaySchema).max(7).optional(),
   byMonthDay: z.number().int().optional(),
   until: ez.dateIn().optional(),
   count: z.number().int().positive().optional(),
@@ -91,25 +91,25 @@ const taskChecklistItemInputSchema = z.object({
 const taskCreateSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
-  labels: z.array(z.string()).default([]),
+  labels: z.array(z.string()).max(50).default([]),
   assigneeId: z.string().optional(),
   dueDate: ez.dateIn().optional(),
   recurrence: taskRecurrenceInputSchema.optional(),
-  links: z.array(taskLinkInputSchema).default([]),
-  checklistItems: z.array(taskChecklistItemInputSchema).default([]),
+  links: z.array(taskLinkInputSchema).max(50).default([]),
+  checklistItems: z.array(taskChecklistItemInputSchema).max(200).default([]),
 });
 
 const taskUpdateSchema = z.object({
   name: z.string().min(1).optional(),
   description: z.string().optional(),
-  labels: z.array(z.string()).optional(),
+  labels: z.array(z.string()).max(50).optional(),
   // null clears the assignee / due date, undefined keeps it as-is
   assigneeId: z.string().nullable().optional(),
   dueDate: ez.dateIn().nullable().optional(),
   pinned: z.boolean().optional(),
   recurrence: taskRecurrenceInputSchema.nullable().optional(),
-  links: z.array(taskLinkInputSchema).optional(),
-  checklistItems: z.array(taskChecklistItemInputSchema).optional(),
+  links: z.array(taskLinkInputSchema).max(50).optional(),
+  checklistItems: z.array(taskChecklistItemInputSchema).max(200).optional(),
 });
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────

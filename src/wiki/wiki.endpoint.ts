@@ -114,14 +114,14 @@ const translationInputSchema = z.object({
 const createEntryInputSchema = z.object({
   id: z.string().optional(), // Pre-generated UUID for image upload flow
   categoryId: z.string().uuid(),
-  translations: z.array(translationInputSchema).min(1),
-  tagIds: z.array(z.string()).optional(),
+  translations: z.array(translationInputSchema).min(1).max(10),
+  tagIds: z.array(z.string()).max(50).optional(),
 });
 
 const updateEntryInputSchema = z.object({
   categoryId: z.string().uuid().optional(),
-  translations: z.array(translationInputSchema).optional(),
-  tagIds: z.array(z.string()).optional(),
+  translations: z.array(translationInputSchema).max(10).optional(),
+  tagIds: z.array(z.string()).max(50).optional(),
 });
 
 // ─── List published entries ──────────────────────────────────────────────────
@@ -255,7 +255,7 @@ export const createWikiChangeRequestEndpoint = authenticatedEndpointFactory.buil
   method: "post",
   input: z.object({
     entryId: z.string(),
-    translations: z.array(translationInputSchema).min(1),
+    translations: z.array(translationInputSchema).min(1).max(10),
   }),
   output: wikiChangeRequestSchema,
   handler: async ({ input, ctx: { wiki, user } }) => {
@@ -276,7 +276,7 @@ export const updateWikiChangeRequestDraftEndpoint = authenticatedEndpointFactory
   method: "patch",
   input: z.object({
     changeRequestId: z.string(),
-    translations: z.array(translationInputSchema).optional(),
+    translations: z.array(translationInputSchema).max(10).optional(),
     proposedCategoryId: z.string().uuid().optional(),
     proposedFarmId: z.string().uuid().nullable().optional(),
   }),

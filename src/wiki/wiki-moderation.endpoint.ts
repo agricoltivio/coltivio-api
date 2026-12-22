@@ -107,7 +107,7 @@ export const createWikiCategoryEndpoint = authenticatedEndpointFactory.build({
       .string()
       .min(1)
       .regex(/^[a-z0-9-]+$/),
-    translations: z.array(categoryTranslationInputSchema).min(1),
+    translations: z.array(categoryTranslationInputSchema).min(1).max(10),
   }),
   output: wikiCategorySchema,
   handler: async ({ input, ctx: { wikiModeration, user } }) => {
