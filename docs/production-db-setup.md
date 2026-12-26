@@ -123,7 +123,7 @@ CREATE POLICY "authenticated users can read" ON "federal_farm_plots" AS PERMISSI
 
 > **Note:** The first Drizzle migration expects these to exist. If you run migrations before applying the above, the migration will fail.
 
-Then import the dataset built by `coltivio-internal/scripts/federal-farm-plots/build.sh` (see its README):
+Then import the dataset built by `build.sh` in [coltivio-geodienste-sync](https://github.com/agricoltivio/coltivio-geodienste-sync) (see its README):
 
 ```bash
 ogr2ogr -f "PostgreSQL" \
@@ -134,9 +134,9 @@ ogr2ogr -f "PostgreSQL" \
   -progress -overwrite
 ```
 
-`-overwrite` drops the table, so on re-imports (after migrations already ran) re-apply
-`drizzle/migrations/20250426132506_configure_federal_farm_plots/migration.sql` by hand: it creates the
-spatial index, the trigram index, RLS and the read policy.
+For re-imports (after migrations already ran) use `import.sh` in coltivio-geodienste-sync instead:
+it loads into a staging table and swaps it in with the spatial index, the trigram index, RLS and the
+read policy in one transaction.
 
 ## 7. Apply Drizzle migrations
 
