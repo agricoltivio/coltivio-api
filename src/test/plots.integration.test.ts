@@ -455,6 +455,78 @@ describe("Plot geometry validation", () => {
     expect(await isStoredGeometryValid(invalidPlot.id)).toBe(true);
   });
 
+  it("drops the slivers a cut leaves along the border, but keeps narrow real strips", async () => {
+    const { jwt } = await createUserWithFarm();
+    // Metres in degrees around 47° N
+    const metersInLatitude = (meters: number) => meters / 111_200;
+    const rectangle = (west: number, south: number, east: number, north: number) => ({
+      type: "MultiPolygon",
+      coordinates: [
+        [
+          [
+            [west, south],
+            [east, south],
+            [east, north],
+            [west, north],
+            [west, south],
+          ],
+        ],
+      ],
+    });
+    const plotWithSliver = await createPlot(jwt, { name: "Sliver", geometry: rectangle(8.0, 47.0, 8.001, 47.001) });
+    const plotWithStrip = await createPlot(jwt, { name: "Strip", geometry: rectangle(8.01, 47.0, 8.011, 47.001) });
+
+    // Each new plot covers the east part of its neighbour and ends just below its north edge: 10 cm below
+    // (a sliver from a boundary mismatch) and 1 m below (a real strip). The west part stays in both cases.
+    await createPlot(jwt, {
+      name: "Cut 10 cm",
+      geometry: rectangle(8.0003, 46.9999, 8.0011, 47.001 - metersInLatitude(0.1)),
+    });
+    await createPlot(jwt, {
+      name: "Cut 1 m",
+      geometry: rectangle(8.0103, 46.9999, 8.0111, 47.001 - metersInLatitude(1)),
+    });
+
+    const db = getAdminDb();
+    async function remainingVersusExpected(plotId: string, expected: object) {
+      const result = await db.execute<{ remaining: number; expected: number; outside: number; parts: number }>(sql`
+        select
+          ST_Area(ST_Transform(geometry, 2056)) as remaining,
+          ST_Area(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(expected)}), 4326), 2056)) as expected,
+          ST_Area(ST_Transform(ST_Difference(geometry, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(expected)}), 4326)), 2056)) as outside,
+          ST_NumGeometries(geometry) as parts
+        from ${schema.plots} where id = ${plotId}
+      `);
+      return result[0];
+    }
+
+    // 10 cm: only the west part is left, the 53 m long sliver along the north edge is gone. Where the sliver met
+    // the west part a stub of at most the tolerance (25 cm) can stay.
+    const sliverResult = await remainingVersusExpected(plotWithSliver.id, rectangle(8.0, 47.0, 8.0003, 47.001));
+    expect(sliverResult.parts).toBe(1);
+    expect(sliverResult.outside).toBeLessThan(0.1);
+    expect(Math.abs(sliverResult.remaining - sliverResult.expected)).toBeLessThan(0.5);
+    const sliverExtent = await db.execute<{ east: number }>(sql`
+      select ST_XMax(geometry) as east from ${schema.plots} where id = ${plotWithSliver.id}
+    `);
+    // 0.0003° east of the west part is ~23 m; the sliver reached ~53 m further east
+    const metersInLongitude = (meters: number) => meters / 75_900;
+    expect(sliverExtent[0].east).toBeLessThan(8.0003 + metersInLongitude(0.5));
+
+    // 1 m: the strip along the north edge stays with the west part
+    const stripResult = await remainingVersusExpected(plotWithStrip.id, rectangle(8.01, 47.0, 8.011, 47.001));
+    const cutArea = await db.execute<{ area: number }>(sql`
+      select ST_Area(ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(
+        rectangle(8.0103, 47.0, 8.011, 47.001 - metersInLatitude(1))
+      )}), 4326), 2056)) as area
+    `);
+    expect(Math.abs(stripResult.remaining - (stripResult.expected - cutArea[0].area))).toBeLessThan(0.5);
+
+    // The stored size follows the cleaned geometry
+    const sliverPlot = await db.query.plots.findFirst({ where: { id: plotWithSliver.id } });
+    expect(Math.abs(sliverPlot!.size - sliverResult.expected)).toBeLessThan(1);
+  });
+
   it("merges adjacent plots into one valid polygon", async () => {
     const { jwt } = await createUserWithFarm();
     const square = (west: number) => ({

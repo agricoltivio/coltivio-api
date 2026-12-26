@@ -126,17 +126,43 @@ const MERGE_GAP_TOLERANCE_METERS = 0.25;
 // Share of a plot a parcel has to cover to give the plot its number when syncing parcel numbers from geo.admin
 const MIN_PARCEL_SHARE = 0.1;
 
-// Cuts the given (already repaired) geometry out of all other active plots it overlaps. The overlapping plots
-// are repaired first, so a plot that was stored invalid does not block saving new ones.
+// Strips narrower than twice this are removed from what remains of a plot after another plot was cut out of it.
+// Boundaries of neighbouring plots and parcels differ by centimetres, so a cut leaves slivers along the shared
+// border (seen: 73 slivers under 25 cm next to one real remaining piece over 1 m wide).
+const CUT_SLIVER_TOLERANCE_METERS = 0.25;
+
+// Removes strips narrower than twice the tolerance (shrink, then grow back by the same distance) in the Swiss
+// projection. Mitred joins keep the corners of the remaining parts sharp; growing back with them can overshoot the
+// original outline a little at corners, so the result is clipped to the geometry it came from and never grows into
+// the plot that was cut out.
+function withoutSlivers(geometry: SQL): SQL {
+  return sql`ST_Intersection(
+    ${geometry},
+    ST_Transform(
+      ST_Buffer(
+        ST_Buffer(ST_Transform(${geometry}, 2056), ${-CUT_SLIVER_TOLERANCE_METERS}, 'join=mitre'),
+        ${CUT_SLIVER_TOLERANCE_METERS},
+        'join=mitre'
+      ),
+      4326
+    )
+  )`;
+}
+
+// Cuts the given (already repaired) geometry out of all other active plots it overlaps, without the slivers the
+// cut leaves along the border. The overlapping plots are repaired first, so a plot that was stored invalid does
+// not block saving new ones.
 // Plots that only share a border are left alone: cutting changes nothing there, but the repair would rewrite
 // them (e.g. join the parts of an old merged plot) and replace their size.
 async function cutOutOfOverlappingPlots(tx: Transaction, plotId: string, geometry: string) {
   const repairedPlotGeometry = repairedMultiPolygon(sql`${plots.geometry}`);
-  const remainingGeometry = sql`ST_Difference(${repairedPlotGeometry}, ${geometry})`;
+  const remainingGeometry = repairedMultiPolygon(
+    withoutSlivers(sql`ST_Difference(${repairedPlotGeometry}, ${geometry})`)
+  );
   await tx
     .update(plots)
     .set({
-      geometry: repairedMultiPolygon(remainingGeometry),
+      geometry: remainingGeometry,
       size: areaSquareMeters(remainingGeometry),
     })
     .where(
