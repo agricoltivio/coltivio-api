@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Full pre-migration safety backup (schema + data) of a remote Postgres database.
 #
-# The connection string is entered interactively (hidden input) rather than read from .env,
-# so a live prod connection string never has to sit uncommented in a file on disk.
+# The connection string comes from PROD_DATABASE_URL (run via scripts/prod-db.sh, which fetches it
+# from your secret store) or is entered interactively (hidden input), never from .env, so a live prod
+# connection string never has to sit in a file on disk.
 set -euo pipefail
 
 echo "This creates a full backup (schema + data) of a remote Postgres database via the Supabase CLI."
-echo "Paste the DB connection string (input hidden), then press enter:"
-read -rs DB_URL
-echo
+# Set when run through scripts/prod-db.sh
+DB_URL="${PROD_DATABASE_URL:-}"
+if [[ -z "$DB_URL" ]]; then
+  echo "Paste the DB connection string (input hidden), then press enter:"
+  read -rs DB_URL
+  echo
+fi
 
 if [[ -z "$DB_URL" ]]; then
   echo "No connection string entered, aborting." >&2
