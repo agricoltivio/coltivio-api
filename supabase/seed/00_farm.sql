@@ -3,7 +3,7 @@
 -- =============================================================================
 --
 -- Files in supabase/seed/ are loaded in name order by scripts/seed-auth.mjs
--- (part of `yarn db:reset`), in one transaction, with the placeholder user
+-- (part of `pnpm db:reset`), in one transaction, with the placeholder user
 -- UUIDs replaced by the real auth user IDs:
 --   aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa → farmA@test.ch / 123456 (owner)
 --   bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb → member@test.ch / 123456 (member)

@@ -182,7 +182,7 @@ export default async function globalSetup() {
 
   // 6. Run drizzle migrations
   console.log("[test] Running drizzle migrations...");
-  execSync("npx drizzle-kit migrate", {
+  execSync("pnpm exec drizzle-kit migrate", {
     cwd: PROJECT_ROOT,
     env: { ...process.env, DATABASE_URL: databaseUrl },
     stdio: "inherit",
