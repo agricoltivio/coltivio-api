@@ -4,6 +4,7 @@ import {
   check,
   customType,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -154,6 +155,8 @@ export const farms = pgTable.withRLS(
     name: text().notNull(),
     address: text().notNull(),
     location: point(),
+    // MeteoSwiss station whose daily precipitation is imported; null: no import
+    precipitationStationAbbr: text(),
   },
   (table) => [
     pgPolicy("only farm members can read", {
@@ -371,6 +374,9 @@ export const userSettings = pgTable.withRLS(
       .primaryKey()
       .references(() => profiles.id, { onDelete: "cascade" }),
     taskPushNotifications: boolean().notNull().default(false),
+    // Days before an expected birth to send a push reminder (0 = on the day), null = off
+    breedingReminderDaysBefore1: integer(),
+    breedingReminderDaysBefore2: integer(),
   },
   (table) => [
     pgPolicy("user can manage own settings", {
@@ -469,17 +475,30 @@ export const cropRotations = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    plotId: uuid()
-      .notNull()
-      .references(() => plots.id, { onDelete: "cascade" }),
-    cropId: uuid()
-      .notNull()
-      .references(() => crops.id),
+    plotId: uuid().notNull(),
+    cropId: uuid().notNull(),
     sowingDate: date({ mode: "date" }),
     fromDate: date({ mode: "date" }).notNull(),
     toDate: date({ mode: "date" }).notNull(),
+    // Federal usage code of this rotation, always stored (preselected from the crop's default), so changing the
+    // crop's default later doesn't change existing rotations
+    usage: integer(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("crop_rotations_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "crop_rotations_plot_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a crops row of the same farm
+    foreignKey({
+      columns: [table.cropId, table.farmId],
+      foreignColumns: [crops.id, crops.farmId],
+      name: "crop_rotations_crop_id_farm_fk",
+    }),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -513,14 +532,18 @@ export const cropRotationYearlyRecurrences = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    cropRotationId: uuid("crop_rotation_id")
-      .references(() => cropRotations.id, { onDelete: "cascade" })
-      .notNull(),
+    cropRotationId: uuid("crop_rotation_id").notNull(),
 
     interval: integer("interval").default(1).notNull(),
     until: date({ mode: "date" }),
   },
   (table) => [
+    // Only a crop_rotations row of the same farm
+    foreignKey({
+      columns: [table.cropRotationId, table.farmId],
+      foreignColumns: [cropRotations.id, cropRotations.farmId],
+      name: "crop_rotation_yearly_recurrences_crop_rotation_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -545,6 +568,8 @@ export const cropRotationDraftPlans = pgTable.withRLS(
       .$onUpdateFn(() => new Date()),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("crop_rotation_draft_plans_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -561,14 +586,24 @@ export const cropRotationDraftPlanPlots = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    draftPlanId: uuid()
-      .notNull()
-      .references(() => cropRotationDraftPlans.id, { onDelete: "cascade" }),
-    plotId: uuid()
-      .notNull()
-      .references(() => plots.id, { onDelete: "cascade" }),
+    draftPlanId: uuid().notNull(),
+    plotId: uuid().notNull(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("crop_rotation_draft_plan_plots_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a crop_rotation_draft_plans row of the same farm
+    foreignKey({
+      columns: [table.draftPlanId, table.farmId],
+      foreignColumns: [cropRotationDraftPlans.id, cropRotationDraftPlans.farmId],
+      name: "crop_rotation_draft_plan_plots_draft_plan_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "crop_rotation_draft_plan_plots_plot_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -585,19 +620,29 @@ export const cropRotationDraftPlanEntries = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    draftPlanPlotId: uuid()
-      .notNull()
-      .references(() => cropRotationDraftPlanPlots.id, { onDelete: "cascade" }),
-    cropId: uuid()
-      .notNull()
-      .references(() => crops.id),
+    draftPlanPlotId: uuid().notNull(),
+    cropId: uuid().notNull(),
     sowingDate: date({ mode: "date" }),
     fromDate: date({ mode: "date" }).notNull(),
     toDate: date({ mode: "date" }).notNull(),
     recurrenceInterval: integer(),
     recurrenceUntil: date({ mode: "date" }),
+    // Federal usage code, like crop_rotations.usage
+    usage: integer(),
   },
   (table) => [
+    // Only a crop_rotation_draft_plan_plots row of the same farm
+    foreignKey({
+      columns: [table.draftPlanPlotId, table.farmId],
+      foreignColumns: [cropRotationDraftPlanPlots.id, cropRotationDraftPlanPlots.farmId],
+      name: "crop_rotation_draft_plan_entries_draft_plan_plot_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a crops row of the same farm
+    foreignKey({
+      columns: [table.cropId, table.farmId],
+      foreignColumns: [crops.id, crops.farmId],
+      name: "crop_rotation_draft_plan_entries_crop_id_farm_fk",
+    }),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -663,9 +708,7 @@ export const tillages = pgTable.withRLS(
       }),
     createdAt: timestamp().notNull().defaultNow(),
     createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
-    plotId: uuid()
-      .notNull()
-      .references(() => plots.id, { onDelete: "cascade" }),
+    plotId: uuid().notNull(),
     geometry: polygon().notNull(),
     size: integer().notNull(),
     reason: tillageReason(),
@@ -675,6 +718,12 @@ export const tillages = pgTable.withRLS(
     additionalNotes: text(),
   },
   (table) => [
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "tillages_plot_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -698,8 +747,12 @@ export const cropProtectionProducts = pgTable.withRLS(
     name: text().notNull(),
     unit: cropProtectionUnit().notNull(),
     description: text(),
+    // Federal registration number (Zulassungsnummer), e.g. W-7085, or the number of a parallel import
+    registrationNumber: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("crop_protection_products_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -761,13 +814,9 @@ export const cropProtectionApplications = pgTable.withRLS(
       }),
     createdAt: timestamp().notNull().defaultNow(),
     createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
-    plotId: uuid()
-      .notNull()
-      .references(() => plots.id, { onDelete: "cascade" }),
+    plotId: uuid().notNull(),
     dateTime: timestamp().notNull(),
-    productId: uuid()
-      .notNull()
-      .references(() => cropProtectionProducts.id),
+    productId: uuid().notNull(),
     geometry: polygon().notNull(),
     size: integer().notNull(),
     method: cropProtectionApplicationMethod(),
@@ -777,6 +826,18 @@ export const cropProtectionApplications = pgTable.withRLS(
     additionalNotes: text(),
   },
   (table) => [
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "crop_protection_applications_plot_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a crop_protection_products row of the same farm
+    foreignKey({
+      columns: [table.productId, table.farmId],
+      foreignColumns: [cropProtectionProducts.id, cropProtectionProducts.farmId],
+      name: "crop_protection_applications_product_id_farm_fk",
+    }),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -797,7 +858,9 @@ export const plots = pgTable.withRLS(
       }),
     name: text().notNull(),
     localId: text(), // parcel number
-    usage: integer(),
+    // Deprecated: no longer read or written. A plot's usage code is derived from its active crop rotation
+    // (the usage code stored on the rotation). Kept until the migrated data is verified, then dropped.
+    legacyUsage: integer("usage"),
     cuttingDate: date({ mode: "date" }),
     geometry: polygon().notNull(),
     size: integer().notNull(),
@@ -807,6 +870,8 @@ export const plots = pgTable.withRLS(
   },
 
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("plots_id_farm_id_unique").on(table.id, table.farmId),
     index("plot_geometries_idx").using("gist", table.geometry),
     pgPolicy("only farm members", {
       as: "permissive",
@@ -869,6 +934,8 @@ export const cropFamilies = pgTable.withRLS(
     additionalNotes: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("crop_families_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -889,15 +956,23 @@ export const crops = pgTable.withRLS(
       }),
     name: text().notNull(),
     category: cropCategory().notNull(),
-    familyId: uuid().references(() => cropFamilies.id, {
-      onDelete: "set null",
-    }),
+    familyId: uuid(),
     variety: text(),
     waitingTimeInYears: integer(),
-    usageCodes: integer().array().notNull().default([]),
+    // Default federal usage code of the crop, preselected for its new crop rotations
+    usage: integer(),
     additionalNotes: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("crops_id_farm_id_unique").on(table.id, table.farmId),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a crop_families row of the same farm
+    foreignKey({
+      columns: [table.familyId, table.farmId],
+      foreignColumns: [cropFamilies.id, cropFamilies.farmId],
+      name: "crops_family_id_farm_fk",
+    }).onDelete("set null"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -952,12 +1027,8 @@ export const harvests = pgTable.withRLS(
     createdAt: timestamp().notNull().defaultNow(),
     createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
     date: date({ mode: "date" }).notNull(),
-    plotId: uuid()
-      .notNull()
-      .references(() => plots.id, { onDelete: "cascade" }),
-    cropId: uuid()
-      .notNull()
-      .references(() => crops.id),
+    plotId: uuid().notNull(),
+    cropId: uuid().notNull(),
     conservationMethod: conservationMethod(),
     unit: harvestUnits().notNull(),
     kilosPerUnit: real().notNull(),
@@ -968,6 +1039,18 @@ export const harvests = pgTable.withRLS(
     additionalNotes: text(),
   },
   (table) => [
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "harvests_plot_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a crops row of the same farm
+    foreignKey({
+      columns: [table.cropId, table.farmId],
+      foreignColumns: [crops.id, crops.farmId],
+      name: "harvests_crop_id_farm_fk",
+    }),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -977,7 +1060,7 @@ export const harvests = pgTable.withRLS(
   ]
 );
 
-export const fertilizerUnit = pgEnum("fertilizer_unit", ["l", "kg", "dt", "t"]);
+export const fertilizerUnit = pgEnum("fertilizer_unit", ["l", "kg", "dt", "t", "m3"]);
 
 export const animalSex = pgEnum("animal_sex", ["male", "female"]);
 
@@ -1013,6 +1096,8 @@ export const contacts = pgTable.withRLS(
     labels: text().array().notNull().default([]),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("contacts_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1039,6 +1124,8 @@ export const products = pgTable.withRLS(
     active: boolean().notNull().default(true),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("products_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1057,17 +1144,21 @@ export const orders = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    contactId: uuid()
-      .notNull()
-      .references(() => contacts.id, {
-        onDelete: "cascade",
-      }),
+    contactId: uuid().notNull(),
     status: orderStatus().notNull().default("pending"),
     orderDate: date({ mode: "date" }).notNull(),
     shippingDate: date({ mode: "date" }),
     notes: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("orders_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a contacts row of the same farm
+    foreignKey({
+      columns: [table.contactId, table.farmId],
+      foreignColumns: [contacts.id, contacts.farmId],
+      name: "orders_contact_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1086,20 +1177,24 @@ export const orderItems = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    orderId: uuid()
-      .notNull()
-      .references(() => orders.id, {
-        onDelete: "cascade",
-      }),
-    productId: uuid()
-      .notNull()
-      .references(() => products.id, {
-        onDelete: "restrict",
-      }),
+    orderId: uuid().notNull(),
+    productId: uuid().notNull(),
     quantity: real().notNull(),
     unitPrice: real().notNull(),
   },
   (table) => [
+    // Only a orders row of the same farm
+    foreignKey({
+      columns: [table.orderId, table.farmId],
+      foreignColumns: [orders.id, orders.farmId],
+      name: "order_items_order_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a products row of the same farm
+    foreignKey({
+      columns: [table.productId, table.farmId],
+      foreignColumns: [products.id, products.farmId],
+      name: "order_items_product_id_farm_fk",
+    }).onDelete("restrict"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1125,6 +1220,8 @@ export const sponsorshipPrograms = pgTable.withRLS(
     yearlyCost: real().notNull(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("sponsorship_programs_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1143,27 +1240,35 @@ export const sponsorships = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    contactId: uuid()
-      .notNull()
-      .references(() => contacts.id, {
-        onDelete: "cascade",
-      }),
-    animalId: uuid()
-      .notNull()
-      .references(() => animals.id, {
-        onDelete: "cascade",
-      }),
-    sponsorshipProgramId: uuid()
-      .notNull()
-      .references(() => sponsorshipPrograms.id, {
-        onDelete: "restrict",
-      }),
+    contactId: uuid().notNull(),
+    animalId: uuid().notNull(),
+    sponsorshipProgramId: uuid().notNull(),
     startDate: date({ mode: "date" }).notNull(),
     endDate: date({ mode: "date" }),
     notes: text(),
     preferredCommunication: preferredCommunication(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("sponsorships_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a contacts row of the same farm
+    foreignKey({
+      columns: [table.contactId, table.farmId],
+      foreignColumns: [contacts.id, contacts.farmId],
+      name: "sponsorships_contact_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "sponsorships_animal_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a sponsorship_programs row of the same farm
+    foreignKey({
+      columns: [table.sponsorshipProgramId, table.farmId],
+      foreignColumns: [sponsorshipPrograms.id, sponsorshipPrograms.farmId],
+      name: "sponsorships_sponsorship_program_id_farm_fk",
+    }).onDelete("restrict"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1182,24 +1287,70 @@ export const payments = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    contactId: uuid()
-      .notNull()
-      .references(() => contacts.id, {
-        onDelete: "cascade",
-      }),
-    sponsorshipId: uuid().references(() => sponsorships.id, {
-      onDelete: "set null",
-    }),
-    orderId: uuid().references(() => orders.id, {
-      onDelete: "set null",
-    }),
+    contactId: uuid().notNull(),
+    sponsorshipId: uuid(),
+    orderId: uuid(),
     date: date({ mode: "date" }).notNull(),
     amount: real().notNull(),
     currency: text().notNull().default("CHF"),
     method: paymentMethod().notNull(),
     notes: text(),
+    // Sponsorship payments only: start of the sponsorship year the payment is for
+    periodStart: date({ mode: "date" }),
   },
   (table) => [
+    // Only a contacts row of the same farm
+    foreignKey({
+      columns: [table.contactId, table.farmId],
+      foreignColumns: [contacts.id, contacts.farmId],
+      name: "payments_contact_id_farm_fk",
+    }).onDelete("cascade"),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a sponsorships row of the same farm
+    foreignKey({
+      columns: [table.sponsorshipId, table.farmId],
+      foreignColumns: [sponsorships.id, sponsorships.farmId],
+      name: "payments_sponsorship_id_farm_fk",
+    }).onDelete("set null"),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a orders row of the same farm
+    foreignKey({
+      columns: [table.orderId, table.farmId],
+      foreignColumns: [orders.id, orders.farmId],
+      name: "payments_order_id_farm_fk",
+    }).onDelete("set null"),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+// Sponsorship years marked as paid by hand, e.g. paid without a recorded payment
+export const sponsorshipPaidPeriods = pgTable.withRLS(
+  "sponsorship_paid_periods",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, {
+        onDelete: "cascade",
+      }),
+    sponsorshipId: uuid().notNull(),
+    periodStart: date({ mode: "date" }).notNull(),
+    notes: text(),
+    createdAt: timestamp({ mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("sponsorship_paid_periods_sponsorship_id_period_start_unique").on(table.sponsorshipId, table.periodStart),
+    // Only a sponsorships row of the same farm
+    foreignKey({
+      columns: [table.sponsorshipId, table.farmId],
+      foreignColumns: [sponsorships.id, sponsorships.farmId],
+      name: "sponsorship_paid_periods_sponsorship_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1210,7 +1361,15 @@ export const payments = pgTable.withRLS(
 );
 
 export const fertilizerType = pgEnum("fertilizer_type", ["mineral", "organic"]);
-export const fertilizationMethod = pgEnum("fertilization_method", ["spray", "spread", "other"]);
+export const fertilizationMethod = pgEnum("fertilization_method", [
+  "spray",
+  "spread",
+  "other",
+  "trailing_hose",
+  "trailing_shoe",
+  "splash_plate",
+  "injection",
+]);
 
 export const fertilizers = pgTable.withRLS(
   "fertilizers",
@@ -1225,11 +1384,15 @@ export const fertilizers = pgTable.withRLS(
     description: text(),
     type: fertilizerType().notNull(),
     unit: fertilizerUnit().notNull(),
+    // BLW registration or authorization number; freely tradable fertilizers have none
+    registrationNumber: text(),
     // nitrogenPerUnit: real(),
     // phosphorusPerUnit: real(),
     // potassiumPerUnit: real(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("fertilizers_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1257,16 +1420,18 @@ export const fertilizerApplicationPresets = pgTable.withRLS(
         onDelete: "cascade",
       }),
     name: text().notNull(),
-    fertilizerId: uuid()
-      .notNull()
-      .references(() => fertilizers.id, {
-        onDelete: "cascade",
-      }),
+    fertilizerId: uuid().notNull(),
     unit: fertilizerApplicationUnit().notNull(),
     method: fertilizationMethod(),
     amountPerUnit: real().notNull(),
   },
   (table) => [
+    // Only a fertilizers row of the same farm
+    foreignKey({
+      columns: [table.fertilizerId, table.farmId],
+      foreignColumns: [fertilizers.id, fertilizers.farmId],
+      name: "fertilizer_application_presets_fertilizer_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1287,22 +1452,172 @@ export const fertilizerApplications = pgTable.withRLS(
       }),
     createdAt: timestamp().notNull().defaultNow(),
     createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
-    plotId: uuid()
-      .notNull()
-      .references(() => plots.id, { onDelete: "cascade" }),
+    plotId: uuid().notNull(),
     date: date({ mode: "date" }).notNull(),
     method: fertilizationMethod(),
     unit: fertilizerApplicationUnit().notNull(),
     amountPerUnit: real().notNull(),
     numberOfUnits: real().notNull(),
-    fertilizerId: uuid()
-      .references(() => fertilizers.id)
-      .notNull(),
+    fertilizerId: uuid().notNull(),
     geometry: polygon().notNull(),
     size: integer().notNull(),
     additionalNotes: text(),
   },
   (table) => [
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "fertilizer_applications_plot_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a fertilizers row of the same farm
+    foreignKey({
+      columns: [table.fertilizerId, table.farmId],
+      foreignColumns: [fertilizers.id, fertilizers.farmId],
+      name: "fertilizer_applications_fertilizer_id_farm_fk",
+    }),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+export const seedQuantityKind = pgEnum("seed_quantity_kind", ["weight", "count"]);
+
+// units as entered by the user; normalized to grams (weight) or pieces (count), see src/sowings/sowing-units.ts
+export const sowingUnit = pgEnum("sowing_unit", [
+  "kg_per_ha",
+  "g_per_m2",
+  "seeds_per_ha",
+  "seeds_per_m2",
+  "plants_per_ha",
+  "plants_per_m2",
+  "kg",
+  "g",
+  "seeds",
+  "plants",
+]);
+
+export const seeds = pgTable.withRLS(
+  "seeds",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, {
+        onDelete: "cascade",
+      }),
+    name: text().notNull(),
+    description: text(),
+    // a seed always belongs to a crop, sowings take their crop from the seed
+    cropId: uuid().notNull(),
+    // immutable after creation so all sowings of a seed stay summable
+    quantityKind: seedQuantityKind().notNull(),
+    defaultAmount: real(),
+    defaultUnit: sowingUnit(),
+  },
+  (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("seeds_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a crops row of the same farm
+    foreignKey({
+      columns: [table.cropId, table.farmId],
+      foreignColumns: [crops.id, crops.farmId],
+      name: "seeds_crop_id_farm_fk",
+    }),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+export const sowingPresets = pgTable.withRLS(
+  "sowing_presets",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, {
+        onDelete: "cascade",
+      }),
+    name: text().notNull(),
+    cropId: uuid().notNull(),
+    seedId: uuid(),
+    unit: sowingUnit().notNull(),
+    amount: real().notNull(),
+  },
+  (table) => [
+    // Only a crops row of the same farm
+    foreignKey({
+      columns: [table.cropId, table.farmId],
+      foreignColumns: [crops.id, crops.farmId],
+      name: "sowing_presets_crop_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a seeds row of the same farm
+    foreignKey({
+      columns: [table.seedId, table.farmId],
+      foreignColumns: [seeds.id, seeds.farmId],
+      name: "sowing_presets_seed_id_farm_fk",
+    }).onDelete("cascade"),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+export const sowings = pgTable.withRLS(
+  "sowings",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, {
+        onDelete: "cascade",
+      }),
+    createdAt: timestamp().notNull().defaultNow(),
+    createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+    date: date({ mode: "date" }).notNull(),
+    plotId: uuid().notNull(),
+    cropId: uuid().notNull(),
+    seedId: uuid(),
+    unit: sowingUnit().notNull(),
+    amount: real().notNull(),
+    // normalized to grams (weight) or pieces (count); double precision because
+    // seed counts on large areas exceed real's ~7 significant digits
+    totalBaseAmount: doublePrecision().notNull(),
+    baseAmountPerHectare: doublePrecision().notNull(),
+    geometry: polygon().notNull(),
+    size: integer().notNull(),
+    additionalNotes: text(),
+  },
+  (table) => [
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "sowings_plot_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a crops row of the same farm
+    foreignKey({
+      columns: [table.cropId, table.farmId],
+      foreignColumns: [crops.id, crops.farmId],
+      name: "sowings_crop_id_farm_fk",
+    }),
+    // Only a seeds row of the same farm
+    foreignKey({
+      columns: [table.seedId, table.farmId],
+      foreignColumns: [seeds.id, seeds.farmId],
+      name: "sowings_seed_id_farm_fk",
+    }),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1324,6 +1639,10 @@ export const earTags = pgTable.withRLS(
     number: text().notNull(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("ear_tags_id_farm_id_unique").on(table.id, table.farmId),
+    // Exact match: "CH1" and "CH001" are different tags
+    unique().on(table.farmId, table.number),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1376,23 +1695,50 @@ export const animals = pgTable.withRLS(
     sex: animalSex().notNull(),
     dateOfBirth: date({ mode: "date" }).notNull(),
     registered: boolean().notNull().default(false),
-    earTagId: uuid().references(() => earTags.id, { onDelete: "restrict" }),
+    earTagId: uuid(),
     motherId: uuid(),
     fatherId: uuid(),
     dateOfDeath: date({ mode: "date" }),
     deathReason: deathReason(),
-    herdId: uuid().references(() => herds.id, { onDelete: "set null" }),
+    herdId: uuid(),
+    color: text(),
+    notes: text(),
+    // An animal of another farm (e.g. an insemination bull or the mother of a bought animal), mainly referenced as
+    // mother, father or sire. Left out of the animal list by default and of the counts; can be turned on and off
+    // (e.g. once the animal is bought).
+    external: boolean().notNull().default(false),
+    // Where an external animal comes from
+    originFarm: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("animals_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a ear_tags row of the same farm
     foreignKey({
-      columns: [table.motherId],
-      foreignColumns: [table.id],
-      name: "animals_mother_fk",
+      columns: [table.earTagId, table.farmId],
+      foreignColumns: [earTags.id, earTags.farmId],
+      name: "animals_ear_tag_id_farm_fk",
+    }).onDelete("restrict"),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a herds row of the same farm
+    foreignKey({
+      columns: [table.herdId, table.farmId],
+      foreignColumns: [herds.id, herds.farmId],
+      name: "animals_herd_id_farm_fk",
     }).onDelete("set null"),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a animals row of the same farm
     foreignKey({
-      columns: [table.fatherId],
-      foreignColumns: [table.id],
-      name: "animals_father_fk",
+      columns: [table.motherId, table.farmId],
+      foreignColumns: [table.id, table.farmId],
+      name: "animals_mother_id_farm_fk",
+    }).onDelete("set null"),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.fatherId, table.farmId],
+      foreignColumns: [table.id, table.farmId],
+      name: "animals_father_id_farm_fk",
     }).onDelete("set null"),
     pgPolicy("only farm members", {
       as: "permissive",
@@ -1415,6 +1761,8 @@ export const herds = pgTable.withRLS(
     name: text().notNull(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("herds_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1431,16 +1779,24 @@ export const herdMemberships = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    animalId: uuid()
-      .notNull()
-      .references(() => animals.id, { onDelete: "cascade" }),
-    herdId: uuid()
-      .notNull()
-      .references(() => herds.id, { onDelete: "cascade" }),
+    animalId: uuid().notNull(),
+    herdId: uuid().notNull(),
     fromDate: date({ mode: "date" }).notNull(),
     toDate: date({ mode: "date" }), // null = still active
   },
   (table) => [
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "herd_memberships_animal_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a herds row of the same farm
+    foreignKey({
+      columns: [table.herdId, table.farmId],
+      foreignColumns: [herds.id, herds.farmId],
+      name: "herd_memberships_herd_id_farm_fk",
+    }).onDelete("cascade"),
     index("herd_memberships_animal_id_idx").on(table.animalId),
     index("herd_memberships_herd_id_idx").on(table.herdId),
     pgPolicy("only farm members", {
@@ -1459,14 +1815,18 @@ export const customOutdoorJournalCategories = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    animalId: uuid()
-      .notNull()
-      .references(() => animals.id, { onDelete: "cascade" }),
+    animalId: uuid().notNull(),
     startDate: date({ mode: "date" }).notNull(),
     endDate: date({ mode: "date" }),
     category: animalCategory().notNull(),
   },
   (table) => [
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "custom_outdoor_journal_categories_animal_id_farm_fk",
+    }).onDelete("cascade"),
     index("custom_outdoor_journal_categories_animal_id_idx").on(table.animalId),
     pgPolicy("only farm members", {
       as: "permissive",
@@ -1507,7 +1867,8 @@ export const meadows = pgTable.withRLS(
   ]
 );
 
-export const outdoorScheduleType = pgEnum("outdoor_schedule_type", ["pasture", "exercise_yard"]);
+// stable: the animals are inside. Doesn't count as outdoor time (same as no entry) but is shown as stable time.
+export const outdoorScheduleType = pgEnum("outdoor_schedule_type", ["pasture", "exercise_yard", "stable"]);
 
 export const outdoorSchedules = pgTable.withRLS(
   "outdoor_shedules",
@@ -1518,9 +1879,7 @@ export const outdoorSchedules = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    herdId: uuid()
-      .notNull()
-      .references(() => herds.id, { onDelete: "cascade" }),
+    herdId: uuid().notNull(),
     meadowId: uuid(),
     startDate: date({ mode: "date" }).notNull(),
     endDate: date({ mode: "date" }),
@@ -1528,6 +1887,14 @@ export const outdoorSchedules = pgTable.withRLS(
     notes: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("outdoor_shedules_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a herds row of the same farm
+    foreignKey({
+      columns: [table.herdId, table.farmId],
+      foreignColumns: [herds.id, herds.farmId],
+      name: "outdoor_shedules_herd_id_farm_fk",
+    }).onDelete("cascade"),
     // Composite FK including farmId: FK checks bypass RLS, so this keeps a schedule from referencing another farm's
     // meadow. Deleting a meadow deletes its schedules (archive the meadow to keep its history).
     foreignKey({
@@ -1536,6 +1903,50 @@ export const outdoorSchedules = pgTable.withRLS(
       name: "outdoor_schedules_meadow_farm_fk",
     }).onDelete("cascade"),
     index("outdoor_schedules_meadow_id_idx").on(table.meadowId),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+// A date range in which the herd did something else than its schedules say (e.g. inside for two days because of
+// the weather, or on pasture on a day without a schedule). Takes precedence over the schedules on those days.
+// Overrides of one herd don't overlap each other.
+export const outdoorScheduleOverrides = pgTable.withRLS(
+  "outdoor_schedule_overrides",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, {
+        onDelete: "cascade",
+      }),
+    herdId: uuid().notNull(),
+    meadowId: uuid(),
+    startDate: date({ mode: "date" }).notNull(),
+    // inclusive, the same as startDate for a single day
+    endDate: date({ mode: "date" }).notNull(),
+    type: outdoorScheduleType().notNull(),
+    notes: text(),
+  },
+  (table) => [
+    // Only a herds row of the same farm
+    foreignKey({
+      columns: [table.herdId, table.farmId],
+      foreignColumns: [herds.id, herds.farmId],
+      name: "outdoor_schedule_overrides_herd_id_farm_fk",
+    }).onDelete("cascade"),
+    // Same as outdoor_schedules: keeps an override from referencing another farm's meadow
+    foreignKey({
+      columns: [table.meadowId, table.farmId],
+      foreignColumns: [meadows.id, meadows.farmId],
+      name: "outdoor_schedule_overrides_meadow_farm_fk",
+    }).onDelete("cascade"),
+    index("outdoor_schedule_overrides_herd_id_idx").on(table.herdId),
+    index("outdoor_schedule_overrides_meadow_id_idx").on(table.meadowId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1554,9 +1965,7 @@ export const outdoorScheduleRecurrences = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    outdoorScheduleId: uuid("outdoor_schedule_id")
-      .references(() => outdoorSchedules.id, { onDelete: "cascade" })
-      .notNull(),
+    outdoorScheduleId: uuid("outdoor_schedule_id").notNull(),
 
     frequency: frequency("frequency").notNull(),
     interval: integer("interval").default(1).notNull(),
@@ -1569,6 +1978,12 @@ export const outdoorScheduleRecurrences = pgTable.withRLS(
   },
 
   (table) => [
+    // Only a outdoor_shedules row of the same farm
+    foreignKey({
+      columns: [table.outdoorScheduleId, table.farmId],
+      foreignColumns: [outdoorSchedules.id, outdoorSchedules.farmId],
+      name: "outdoor_schedule_recurrences_outdoor_schedule_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1594,6 +2009,8 @@ export const drugs = pgTable.withRLS(
     notes: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("drugs_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -1651,7 +2068,7 @@ export const treatments = pgTable.withRLS(
       .references(() => farms.id, {
         onDelete: "cascade",
       }),
-    drugId: uuid().references(() => drugs.id, { onDelete: "restrict" }),
+    drugId: uuid(),
     startDate: date({ mode: "date" }).notNull(),
     endDate: date({ mode: "date" }).notNull(),
     name: text().notNull(),
@@ -1670,6 +2087,14 @@ export const treatments = pgTable.withRLS(
     createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("treatments_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a drugs row of the same farm
+    foreignKey({
+      columns: [table.drugId, table.farmId],
+      foreignColumns: [drugs.id, drugs.farmId],
+      name: "treatments_drug_id_farm_fk",
+    }).onDelete("restrict"),
     index("treatments_drug_id_idx").on(table.drugId),
     index("treatments_date_idx").on(table.startDate),
     pgPolicy("only farm members", {
@@ -1685,17 +2110,28 @@ export const animalTreatments = pgTable.withRLS(
   "animal_treatments",
   {
     id: uuid().primaryKey().defaultRandom(),
-    animalId: uuid()
-      .notNull()
-      .references(() => animals.id, { onDelete: "cascade" }),
-    treatmentId: uuid()
-      .notNull()
-      .references(() => treatments.id, { onDelete: "cascade" }),
+    animalId: uuid().notNull(),
+    treatmentId: uuid().notNull(),
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
+    // Weight of the animal at treatment time and the resulting amount for per-kg doses
+    animalWeightKg: real(),
+    effectiveDoseValue: real(),
   },
   (table) => [
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "animal_treatments_animal_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a treatments row of the same farm
+    foreignKey({
+      columns: [table.treatmentId, table.farmId],
+      foreignColumns: [treatments.id, treatments.farmId],
+      name: "animal_treatments_treatment_id_farm_fk",
+    }).onDelete("cascade"),
     index("animal_treatments_animal_id_idx").on(table.animalId),
     index("animal_treatments_treatment_id_idx").on(table.treatmentId),
     unique("animal_treatments_unique").on(table.animalId, table.treatmentId),
@@ -1706,6 +2142,120 @@ export const animalTreatments = pgTable.withRLS(
       withCheck: eq(table.farmId, currentFarmId),
     }),
   ]
+);
+
+export const animalWeights = pgTable.withRLS(
+  "animal_weights",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, { onDelete: "cascade" }),
+    animalId: uuid().notNull(),
+    date: date({ mode: "date" }).notNull(),
+    weightKg: real().notNull(),
+    notes: text(),
+    createdAt: timestamp().notNull().defaultNow(),
+    createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "animal_weights_animal_id_farm_fk",
+    }).onDelete("cascade"),
+    index("animal_weights_animal_id_date_idx").on(table.animalId, table.date),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+// Heat (in season / bockig) records of female animals, optionally mated. Mated heats drive the breeding calendar.
+export const animalHeats = pgTable.withRLS(
+  "animal_heats",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, { onDelete: "cascade" }),
+    animalId: uuid().notNull(),
+    date: date({ mode: "date" }).notNull(),
+    mated: boolean().notNull().default(false),
+    sireId: uuid(),
+    // Free text for sires that are not on the farm
+    sireName: text(),
+    notes: text(),
+    createdAt: timestamp().notNull().defaultNow(),
+    createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "animal_heats_animal_id_farm_fk",
+    }).onDelete("cascade"),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.sireId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "animal_heats_sire_id_farm_fk",
+    }).onDelete("set null"),
+    index("animal_heats_animal_id_idx").on(table.animalId),
+    index("animal_heats_farm_id_date_idx").on(table.farmId, table.date),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+// Farm-wide gestation length per animal type. A missing row means the default from gestation-defaults.ts.
+export const farmGestationSettings = pgTable.withRLS(
+  "farm_gestation_settings",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, { onDelete: "cascade" }),
+    animalType: animalType().notNull(),
+    gestationDays: integer().notNull(),
+  },
+  (table) => [
+    unique("farm_gestation_settings_farm_type_unique").on(table.farmId, table.animalType),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
+// RLS enabled without policies: only db.admin (breeding reminder cron) can read/write.
+// Dedup log so each user is notified once per heat and reminder date.
+export const breedingReminderNotifications = pgTable.withRLS(
+  "breeding_reminder_notifications",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    heatId: uuid()
+      .notNull()
+      .references(() => animalHeats.id, { onDelete: "cascade" }),
+    userId: uuid()
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    reminderDate: date({ mode: "date" }).notNull(),
+    sentAt: timestamp({ mode: "date" }).defaultNow().notNull(),
+  },
+  (table) => [unique().on(table.heatId, table.userId, table.reminderDate)]
 );
 
 // Parasite control (worm monitoring): FAMACHA eyelid checks and lab fecal egg counts
@@ -1744,12 +2294,21 @@ export const parasiteChecks = pgTable.withRLS(
     // Set when this check is a re-check of an earlier one (e.g. 2 weeks after treatment)
     previousCheckId: uuid(),
     // Action taken based on this check
-    treatmentId: uuid().references(() => treatments.id, { onDelete: "set null" }),
+    treatmentId: uuid(),
     createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp().notNull().defaultNow(),
     updatedAt: timestamp().notNull().defaultNow(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("parasite_checks_id_farm_id_unique").on(table.id, table.farmId),
+    // SET NULL (column) in the migration SQL: a plain SET NULL would also null farm_id
+    // Only a treatments row of the same farm
+    foreignKey({
+      columns: [table.treatmentId, table.farmId],
+      foreignColumns: [treatments.id, treatments.farmId],
+      name: "parasite_checks_treatment_id_farm_fk",
+    }).onDelete("set null"),
     // Re-checks are deleted together with their base check
     foreignKey({ columns: [table.previousCheckId], foreignColumns: [table.id] }).onDelete("cascade"),
     index("parasite_checks_date_idx").on(table.date),
@@ -1769,16 +2328,24 @@ export const parasiteCheckAnimals = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    checkId: uuid()
-      .notNull()
-      .references(() => parasiteChecks.id, { onDelete: "cascade" }),
-    animalId: uuid()
-      .notNull()
-      .references(() => animals.id, { onDelete: "cascade" }),
+    checkId: uuid().notNull(),
+    animalId: uuid().notNull(),
     // FAMACHA score 1 (red, healthy) - 5 (white, severely anaemic); only for famacha checks
     famachaScore: integer(),
   },
   (table) => [
+    // Only a parasite_checks row of the same farm
+    foreignKey({
+      columns: [table.checkId, table.farmId],
+      foreignColumns: [parasiteChecks.id, parasiteChecks.farmId],
+      name: "parasite_check_animals_check_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "parasite_check_animals_animal_id_farm_fk",
+    }).onDelete("cascade"),
     unique("parasite_check_animals_unique").on(table.checkId, table.animalId),
     check("parasite_check_animals_famacha_score_range", sql`${table.famachaScore} between 1 and 5`),
     index("parasite_check_animals_animal_id_idx").on(table.animalId),
@@ -1798,12 +2365,18 @@ export const parasiteFecSamples = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    checkId: uuid()
-      .notNull()
-      .references(() => parasiteChecks.id, { onDelete: "cascade" }),
+    checkId: uuid().notNull(),
     label: text(),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("parasite_fec_samples_id_farm_id_unique").on(table.id, table.farmId),
+    // Only a parasite_checks row of the same farm
+    foreignKey({
+      columns: [table.checkId, table.farmId],
+      foreignColumns: [parasiteChecks.id, parasiteChecks.farmId],
+      name: "parasite_fec_samples_check_id_farm_fk",
+    }).onDelete("cascade"),
     index("parasite_fec_samples_check_id_idx").on(table.checkId),
     pgPolicy("only farm members", {
       as: "permissive",
@@ -1822,14 +2395,22 @@ export const parasiteFecSampleAnimals = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    sampleId: uuid()
-      .notNull()
-      .references(() => parasiteFecSamples.id, { onDelete: "cascade" }),
-    animalId: uuid()
-      .notNull()
-      .references(() => animals.id, { onDelete: "cascade" }),
+    sampleId: uuid().notNull(),
+    animalId: uuid().notNull(),
   },
   (table) => [
+    // Only a parasite_fec_samples row of the same farm
+    foreignKey({
+      columns: [table.sampleId, table.farmId],
+      foreignColumns: [parasiteFecSamples.id, parasiteFecSamples.farmId],
+      name: "parasite_fec_sample_animals_sample_id_farm_fk",
+    }).onDelete("cascade"),
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "parasite_fec_sample_animals_animal_id_farm_fk",
+    }).onDelete("cascade"),
     unique("parasite_fec_sample_animals_unique").on(table.sampleId, table.animalId),
     index("parasite_fec_sample_animals_animal_id_idx").on(table.animalId),
     pgPolicy("only farm members", {
@@ -1852,9 +2433,7 @@ export const parasiteFecResults = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    sampleId: uuid()
-      .notNull()
-      .references(() => parasiteFecSamples.id, { onDelete: "cascade" }),
+    sampleId: uuid().notNull(),
     parasiteType: parasiteType().notNull(),
     // Either a count: eggs, oocysts (coccidia) or larvae (lungworms) per gram of feces
     countPerGram: real(),
@@ -1862,6 +2441,12 @@ export const parasiteFecResults = pgTable.withRLS(
     grade: parasiteResultGrade(),
   },
   (table) => [
+    // Only a parasite_fec_samples row of the same farm
+    foreignKey({
+      columns: [table.sampleId, table.farmId],
+      foreignColumns: [parasiteFecSamples.id, parasiteFecSamples.farmId],
+      name: "parasite_fec_results_sample_id_farm_fk",
+    }).onDelete("cascade"),
     unique("parasite_fec_results_unique").on(table.sampleId, table.parasiteType),
     check("parasite_fec_results_count_non_negative", sql`${table.countPerGram} >= 0`),
     check("parasite_fec_results_count_or_grade", sql`num_nonnulls(${table.countPerGram}, ${table.grade}) = 1`),
@@ -2091,13 +2676,71 @@ export const wikiEntryImages = pgTable.withRLS(
   },
   (table) => [
     index("wiki_entry_images_entry_id_idx").on(table.entryId),
+    // Read: images of published public entries and of the farm's own entries
     pgPolicy("follow entry access for images", {
       as: "permissive",
       to: authenticatedRole,
+      for: "select",
       using: sql`
         EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.status = 'published'::wiki_entry_status AND we.visibility = 'public'::wiki_visibility)
         OR EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))
       `,
+    }),
+    // Write: only the entry's farm. Separate from the read policy, whose public branch otherwise also allowed other
+    // farms to update and delete images of public entries.
+    pgPolicy("entry farm manages images", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "all",
+      using: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
+      withCheck: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
+    }),
+  ]
+);
+
+// Attachments shown below a wiki entry's text (images and PDFs), separate from the inline images in the Markdown.
+// On a public entry a new attachment is pending until a moderator approves it; everywhere else it is approved
+// right away (a private entry is reviewed as a whole when it is submitted for publishing).
+export const wikiAttachmentStatus = pgEnum("wiki_attachment_status", ["pending", "approved"]);
+
+export const wikiEntryAttachments = pgTable.withRLS(
+  "wiki_entry_attachments",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    // No FK to wikiEntries: attachments may be uploaded before the entry is created (pre-generated UUID flow).
+    // Orphaned rows are cleaned up by the wiki cron job.
+    entryId: uuid().notNull(),
+    // <entry id>/attachments/<uuid>.<ext> in the wiki-images bucket. The public copy of an approved entry
+    // shares the file with its private source entry.
+    storagePath: text().notNull(),
+    // Original file name, shown in the list and used for downloads
+    fileName: text().notNull(),
+    // Detected from the file content when registering, not taken from the client
+    contentType: text().notNull(),
+    sizeBytes: integer().notNull(),
+    status: wikiAttachmentStatus().notNull().default("approved"),
+    uploadedBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (table) => [
+    index("wiki_entry_attachments_entry_id_idx").on(table.entryId),
+    // Read: approved attachments of published public entries, and every attachment of the farm's own entries
+    // (the owner sees its pending ones)
+    pgPolicy("read approved public or own entry attachments", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "select",
+      using: sql`
+        (${table.status} = 'approved'::wiki_attachment_status AND EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.status = 'published'::wiki_entry_status AND we.visibility = 'public'::wiki_visibility))
+        OR EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))
+      `,
+    }),
+    // Write: only the entry's farm (a separate policy, so the public read branch doesn't allow changes)
+    pgPolicy("entry farm manages attachments", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "all",
+      using: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
       withCheck: sql`EXISTS (SELECT 1 FROM ${wikiEntries} we WHERE we.id = ${table.entryId} AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))`,
     }),
   ]
@@ -2357,6 +3000,44 @@ export const forumThreadSubscriptions = pgTable.withRLS(
   ]
 );
 
+// Images in forum threads and replies (Supabase Storage, bucket forum-images, public). An upload starts unattached
+// and is linked to the thread or reply whose Markdown references it when that is saved; unattached rows older than
+// a day (or detached from their post) are removed by the cleanup cron. Moderators work through the admin connection.
+export const forumImages = pgTable.withRLS(
+  "forum_images",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    storagePath: text().notNull().unique(),
+    width: integer().notNull(),
+    height: integer().notNull(),
+    uploadedBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+    // Set null when the post is deleted, the cron then removes the file
+    threadId: uuid().references(() => forumThreads.id, { onDelete: "set null" }),
+    replyId: uuid().references(() => forumReplies.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+  },
+  (table) => [
+    index("forum_images_thread_id_idx").on(table.threadId),
+    index("forum_images_reply_id_idx").on(table.replyId),
+    index("forum_images_uploaded_by_idx").on(table.uploadedBy),
+    check("forum_images_single_post", sql`${table.threadId} IS NULL OR ${table.replyId} IS NULL`),
+    pgPolicy("authenticated users can read forum images", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "select",
+      using: sql`true`,
+    }),
+    // Upload, attach to an own post, detach on edit
+    pgPolicy("uploader can manage own forum images", {
+      as: "permissive",
+      to: authenticatedRole,
+      for: "all",
+      using: eq(table.uploadedBy, selectAuthUid),
+      withCheck: eq(table.uploadedBy, selectAuthUid),
+    }),
+  ]
+);
+
 export const tasks = pgTable.withRLS(
   "tasks",
   {
@@ -2375,6 +3056,8 @@ export const tasks = pgTable.withRLS(
     createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
   },
   (table) => [
+    // Target of composite FKs that keep references within the same farm
+    unique("tasks_id_farm_id_unique").on(table.id, table.farmId),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -2409,9 +3092,7 @@ export const taskRecurrences = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    taskId: uuid()
-      .notNull()
-      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskId: uuid().notNull(),
     frequency: frequency("frequency").notNull(),
     interval: integer("interval").default(1).notNull(),
     byWeekday: weekday("by_weekday").array(),
@@ -2420,6 +3101,12 @@ export const taskRecurrences = pgTable.withRLS(
     count: integer("count"),
   },
   (table) => [
+    // Only a tasks row of the same farm
+    foreignKey({
+      columns: [table.taskId, table.farmId],
+      foreignColumns: [tasks.id, tasks.farmId],
+      name: "task_recurrences_task_id_farm_fk",
+    }).onDelete("cascade"),
     pgPolicy("only farm members", {
       as: "permissive",
       to: authenticatedRole,
@@ -2436,13 +3123,17 @@ export const taskLinks = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    taskId: uuid()
-      .notNull()
-      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskId: uuid().notNull(),
     linkType: taskLinkType().notNull(),
     linkedId: uuid().notNull(),
   },
   (table) => [
+    // Only a tasks row of the same farm
+    foreignKey({
+      columns: [table.taskId, table.farmId],
+      foreignColumns: [tasks.id, tasks.farmId],
+      name: "task_links_task_id_farm_fk",
+    }).onDelete("cascade"),
     unique("task_links_unique").on(table.taskId, table.linkType, table.linkedId),
     index("task_links_task_id_idx").on(table.taskId),
     pgPolicy("only farm members", {
@@ -2461,9 +3152,7 @@ export const taskChecklistItems = pgTable.withRLS(
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
-    taskId: uuid()
-      .notNull()
-      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskId: uuid().notNull(),
     name: text().notNull(),
     position: integer().notNull().default(0),
     dueDate: date({ mode: "date" }),
@@ -2471,6 +3160,12 @@ export const taskChecklistItems = pgTable.withRLS(
     createdAt: timestamp().notNull().defaultNow(),
   },
   (table) => [
+    // Only a tasks row of the same farm
+    foreignKey({
+      columns: [table.taskId, table.farmId],
+      foreignColumns: [tasks.id, tasks.farmId],
+      name: "task_checklist_items_task_id_farm_fk",
+    }).onDelete("cascade"),
     index("task_checklist_items_task_id_idx").on(table.taskId),
     pgPolicy("only farm members", {
       as: "permissive",
@@ -2566,9 +3261,7 @@ export const plotJournalEntries = pgTable.withRLS(
   "plot_journal_entries",
   {
     id: uuid().primaryKey().defaultRandom(),
-    plotId: uuid()
-      .notNull()
-      .references(() => plots.id, { onDelete: "cascade" }),
+    plotId: uuid().notNull(),
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
@@ -2580,6 +3273,12 @@ export const plotJournalEntries = pgTable.withRLS(
     updatedAt: timestamp().notNull().defaultNow(),
   },
   (table) => [
+    // Only a plots row of the same farm
+    foreignKey({
+      columns: [table.plotId, table.farmId],
+      foreignColumns: [plots.id, plots.farmId],
+      name: "plot_journal_entries_plot_id_farm_fk",
+    }).onDelete("cascade"),
     index("plot_journal_entries_plot_id_idx").on(table.plotId),
     pgPolicy("only farm members", {
       as: "permissive",
@@ -2622,9 +3321,7 @@ export const animalJournalEntries = pgTable.withRLS(
   "animal_journal_entries",
   {
     id: uuid().primaryKey().defaultRandom(),
-    animalId: uuid()
-      .notNull()
-      .references(() => animals.id, { onDelete: "cascade" }),
+    animalId: uuid().notNull(),
     farmId: uuid()
       .notNull()
       .references(() => farms.id, { onDelete: "cascade" }),
@@ -2636,6 +3333,12 @@ export const animalJournalEntries = pgTable.withRLS(
     updatedAt: timestamp().notNull().defaultNow(),
   },
   (table) => [
+    // Only a animals row of the same farm
+    foreignKey({
+      columns: [table.animalId, table.farmId],
+      foreignColumns: [animals.id, animals.farmId],
+      name: "animal_journal_entries_animal_id_farm_fk",
+    }).onDelete("cascade"),
     index("animal_journal_entries_animal_id_idx").on(table.animalId),
     pgPolicy("only farm members", {
       as: "permissive",
@@ -2728,6 +3431,40 @@ export const farmJournalImages = pgTable.withRLS(
   ]
 );
 
+export const precipitationSourceEnum = pgEnum("precipitation_source", ["manual", "meteoswiss"]);
+
+// Daily precipitation of a farm: entered by hand, or imported from a MeteoSwiss station (farms.precipitationStationAbbr)
+export const precipitationMeasurements = pgTable.withRLS(
+  "precipitation_measurements",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    farmId: uuid()
+      .notNull()
+      .references(() => farms.id, { onDelete: "cascade" }),
+    date: date({ mode: "date" }).notNull(),
+    // mm (l/m²), one decimal
+    amountMm: real().notNull(),
+    note: text(),
+    source: precipitationSourceEnum().notNull(),
+    // the MeteoSwiss station of an imported value
+    stationAbbr: text(),
+    createdBy: uuid().references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp().notNull().defaultNow(),
+    updatedAt: timestamp().notNull().defaultNow(),
+  },
+  (table) => [
+    // one value per farm and day
+    unique("precipitation_measurements_farm_date_unique").on(table.farmId, table.date),
+    check("precipitation_measurements_amount_non_negative", sql`${table.amountMm} >= 0`),
+    pgPolicy("only farm members", {
+      as: "permissive",
+      to: authenticatedRole,
+      using: eq(table.farmId, currentFarmId),
+      withCheck: eq(table.farmId, currentFarmId),
+    }),
+  ]
+);
+
 // Schema object for defineRelations (contains all tables)
 const tables = {
   federalFarmPlots,
@@ -2753,12 +3490,16 @@ const tables = {
   fertilizers,
   fertilizerApplicationPresets,
   fertilizerApplications,
+  seeds,
+  sowingPresets,
+  sowings,
   contacts,
   products,
   orders,
   orderItems,
   sponsorshipPrograms,
   sponsorships,
+  sponsorshipPaidPeriods,
   payments,
   earTags,
   animals,
@@ -2766,6 +3507,10 @@ const tables = {
   drugTreatment,
   treatments,
   animalTreatments,
+  animalWeights,
+  animalHeats,
+  farmGestationSettings,
+  breedingReminderNotifications,
   herds,
   parasiteChecks,
   parasiteCheckAnimals,
@@ -2776,6 +3521,7 @@ const tables = {
   customOutdoorJournalCategories,
   outdoorSchedules,
   outdoorScheduleRecurrences,
+  outdoorScheduleOverrides,
   meadows,
   wikiCategories,
   wikiCategoryTranslations,
@@ -2784,6 +3530,7 @@ const tables = {
   wikiEntryTags,
   wikiEntryTranslations,
   wikiEntryImages,
+  wikiEntryAttachments,
   wikiChangeRequests,
   wikiChangeRequestTranslations,
   wikiChangeRequestNotes,
@@ -2791,6 +3538,7 @@ const tables = {
   forumThreads,
   forumReplies,
   forumModerators,
+  forumImages,
   tasks,
   taskRecurrences,
   taskLinks,
@@ -2853,6 +3601,7 @@ export const relations = defineRelations(tables, (r) => ({
     plots: r.many.plots(),
     harvests: r.many.harvests(),
     fertilizerApplications: r.many.fertilizerApplications(),
+    sowings: r.many.sowings(),
     invites: r.many.farmInvites(),
     journalEntries: r.many.farmJournalEntries(),
   },
@@ -3040,6 +3789,7 @@ export const relations = defineRelations(tables, (r) => ({
     tillages: r.many.tillages(),
     cropProtectionApplications: r.many.cropProtectionApplications(),
     fertilizerApplications: r.many.fertilizerApplications(),
+    sowings: r.many.sowings(),
     journalEntries: r.many.plotJournalEntries(),
   },
   harvestPresets: {
@@ -3102,6 +3852,57 @@ export const relations = defineRelations(tables, (r) => ({
       from: r.fertilizerApplications.plotId,
       to: r.plots.id,
       optional: false,
+    }),
+  },
+  seeds: {
+    farm: r.one.farms({
+      from: r.seeds.farmId,
+      to: r.farms.id,
+      optional: false,
+    }),
+    crop: r.one.crops({
+      from: r.seeds.cropId,
+      to: r.crops.id,
+      optional: false,
+    }),
+    sowings: r.many.sowings(),
+    sowingPresets: r.many.sowingPresets(),
+  },
+  sowingPresets: {
+    farm: r.one.farms({
+      from: r.sowingPresets.farmId,
+      to: r.farms.id,
+      optional: false,
+    }),
+    crop: r.one.crops({
+      from: r.sowingPresets.cropId,
+      to: r.crops.id,
+      optional: false,
+    }),
+    seed: r.one.seeds({
+      from: r.sowingPresets.seedId,
+      to: r.seeds.id,
+    }),
+  },
+  sowings: {
+    farm: r.one.farms({
+      from: r.sowings.farmId,
+      to: r.farms.id,
+      optional: false,
+    }),
+    plot: r.one.plots({
+      from: r.sowings.plotId,
+      to: r.plots.id,
+      optional: false,
+    }),
+    crop: r.one.crops({
+      from: r.sowings.cropId,
+      to: r.crops.id,
+      optional: false,
+    }),
+    seed: r.one.seeds({
+      from: r.sowings.seedId,
+      to: r.seeds.id,
     }),
   },
   contacts: {
@@ -3183,6 +3984,19 @@ export const relations = defineRelations(tables, (r) => ({
       optional: false,
     }),
     payments: r.many.payments(),
+    paidPeriods: r.many.sponsorshipPaidPeriods(),
+  },
+  sponsorshipPaidPeriods: {
+    farm: r.one.farms({
+      from: r.sponsorshipPaidPeriods.farmId,
+      to: r.farms.id,
+      optional: false,
+    }),
+    sponsorship: r.one.sponsorships({
+      from: r.sponsorshipPaidPeriods.sponsorshipId,
+      to: r.sponsorships.id,
+      optional: false,
+    }),
   },
   payments: {
     farm: r.one.farms({
@@ -3254,6 +4068,28 @@ export const relations = defineRelations(tables, (r) => ({
     herdMemberships: r.many.herdMemberships(),
     customOutdoorJournalCategories: r.many.customOutdoorJournalCategories(),
     journalEntries: r.many.animalJournalEntries(),
+    weights: r.many.animalWeights(),
+    heats: r.many.animalHeats({ alias: "heats" }),
+  },
+  animalWeights: {
+    animal: r.one.animals({
+      from: r.animalWeights.animalId,
+      to: r.animals.id,
+      optional: false,
+    }),
+  },
+  animalHeats: {
+    animal: r.one.animals({
+      from: r.animalHeats.animalId,
+      to: r.animals.id,
+      optional: false,
+      alias: "heats",
+    }),
+    sire: r.one.animals({
+      from: r.animalHeats.sireId,
+      to: r.animals.id,
+      alias: "sire",
+    }),
   },
   customOutdoorJournalCategories: {
     farm: r.one.farms({
@@ -3276,6 +4112,7 @@ export const relations = defineRelations(tables, (r) => ({
     animals: r.many.animals(),
     herdMemberships: r.many.herdMemberships(),
     outdoorSchedules: r.many.outdoorSchedules(),
+    outdoorScheduleOverrides: r.many.outdoorScheduleOverrides(),
   },
   herdMemberships: {
     farm: r.one.farms({
@@ -3318,6 +4155,23 @@ export const relations = defineRelations(tables, (r) => ({
       optional: false,
     }),
     outdoorSchedules: r.many.outdoorSchedules(),
+    outdoorScheduleOverrides: r.many.outdoorScheduleOverrides(),
+  },
+  outdoorScheduleOverrides: {
+    farm: r.one.farms({
+      from: r.outdoorScheduleOverrides.farmId,
+      to: r.farms.id,
+      optional: false,
+    }),
+    herd: r.one.herds({
+      from: r.outdoorScheduleOverrides.herdId,
+      to: r.herds.id,
+      optional: false,
+    }),
+    meadow: r.one.meadows({
+      from: r.outdoorScheduleOverrides.meadowId,
+      to: r.meadows.id,
+    }),
   },
   outdoorScheduleRecurrences: {
     outdoorSchedule: r.one.outdoorSchedules({
@@ -3458,6 +4312,7 @@ export const relations = defineRelations(tables, (r) => ({
     }),
     translations: r.many.wikiEntryTranslations(),
     images: r.many.wikiEntryImages(),
+    attachments: r.many.wikiEntryAttachments(),
     tags: r.many.wikiEntryTags(),
     changeRequests: r.many.wikiChangeRequests(),
   },
@@ -3490,6 +4345,13 @@ export const relations = defineRelations(tables, (r) => ({
   wikiEntryImages: {
     entry: r.one.wikiEntries({
       from: r.wikiEntryImages.entryId,
+      to: r.wikiEntries.id,
+      optional: false,
+    }),
+  },
+  wikiEntryAttachments: {
+    entry: r.one.wikiEntries({
+      from: r.wikiEntryAttachments.entryId,
       to: r.wikiEntries.id,
       optional: false,
     }),
@@ -3684,6 +4546,9 @@ export const fertilizerUnitSchema = z.enum(fertilizerUnit.enumValues);
 export const fertilizerTypeSchema = z.enum(fertilizerType.enumValues);
 export const fertilizationMethodSchema = z.enum(fertilizationMethod.enumValues);
 
+export const seedQuantityKindSchema = z.enum(seedQuantityKind.enumValues);
+export const sowingUnitSchema = z.enum(sowingUnit.enumValues);
+
 export const animalTypeSchema = z.enum(animalType.enumValues);
 export const animalUsageSchema = z.enum(animalUsage.enumValues);
 export const animalCateogrySchema = z.enum(animalCategory.enumValues);
@@ -3726,6 +4591,7 @@ export const wikiCategorySchema = z.object({
 
 export const wikiEntryStatusSchema = z.enum(wikiEntryStatus.enumValues);
 export const wikiVisibilitySchema = z.enum(wikiVisibility.enumValues);
+export const wikiAttachmentStatusSchema = z.enum(wikiAttachmentStatus.enumValues);
 export const wikiChangeRequestTypeSchema = z.enum(wikiChangeRequestType.enumValues);
 export const wikiChangeRequestStatusSchema = z.enum(wikiChangeRequestStatus.enumValues);
 export const wikiLocaleSchema = z.enum(wikiLocale.enumValues);
@@ -3737,4 +4603,5 @@ export const membershipPaymentStatusSchema = z.enum(membershipPaymentStatusEnum.
 export const donationStatusSchema = z.enum(donationStatusEnum.enumValues);
 
 export const forumThreadTypeSchema = z.enum(forumThreadTypeEnum.enumValues);
+export const precipitationSourceSchema = z.enum(precipitationSourceEnum.enumValues);
 export const forumThreadStatusSchema = z.enum(forumThreadStatusEnum.enumValues);

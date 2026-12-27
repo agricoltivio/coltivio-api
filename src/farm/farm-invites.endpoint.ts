@@ -34,7 +34,7 @@ export const createFarmInviteEndpoint = ownerOnlyEndpointFactory.build({
     email: z.string().email(),
     role: z.enum(["owner", "member"]).default("member"),
     // Per-feature access to grant on acceptance. Unlisted features default to "none".
-    permissions: z.array(invitePermissionSchema).optional(),
+    permissions: z.array(invitePermissionSchema).max(20).optional(),
   }),
   output: inviteSchema,
   handler: async ({ input, ctx }) => {

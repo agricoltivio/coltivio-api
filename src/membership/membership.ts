@@ -846,19 +846,28 @@ export function membershipApi(db: RlsDb) {
         // Gate emails on whether this insert actually happened — for a subscription created via
         // the (still-supported) Checkout Session flow, checkout.session.completed's subscription
         // branch already inserted this same invoice, so this becomes a safe no-op here.
+        // A "failed" row for the same invoice is overwritten: payment methods that need a
+        // confirmation (TWINT, 3D Secure) first get invoice.payment_failed with
+        // payment_action_required, and only then succeed on the same invoice.
+        const succeededPayment: typeof membershipPayments.$inferInsert = {
+          userId: sub.userId,
+          stripePaymentId: invoice.id,
+          stripeSubscriptionId,
+          amount: invoice.amount_paid,
+          currency: invoice.currency,
+          status: "succeeded",
+          periodEnd,
+          ...cardDetails,
+        };
         const inserted = await db.admin
           .insert(membershipPayments)
-          .values({
-            userId: sub.userId,
-            stripePaymentId: invoice.id,
-            stripeSubscriptionId,
-            amount: invoice.amount_paid,
-            currency: invoice.currency,
-            status: "succeeded",
-            periodEnd,
-            ...cardDetails,
+          .values(succeededPayment)
+          .onConflictDoUpdate({
+            target: membershipPayments.stripePaymentId,
+            // createdAt is the payment date shown to the user: the success, not the failed attempt
+            set: { ...succeededPayment, createdAt: new Date() },
+            setWhere: eq(membershipPayments.status, "failed"),
           })
-          .onConflictDoNothing()
           .returning({ id: membershipPayments.id });
 
         if (inserted.length === 0) {
@@ -944,6 +953,12 @@ export function membershipApi(db: RlsDb) {
             periodEnd: new Date(0),
           })
           .onConflictDoNothing();
+
+        // The first invoice of a new subscription fails while the user is still in the payment
+        // sheet, e.g. "payment_action_required" for TWINT or 3D Secure right before it succeeds.
+        // The app shows the outcome there, so no payment-failed email (and no notification row,
+        // which would block the email for a real renewal failure later).
+        if (invoice.billing_reason === "subscription_create") return;
 
         // Find the latest succeeded payment to use as the expiry reference date
         const latestSucceeded = await db.admin.query.membershipPayments.findFirst({

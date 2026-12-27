@@ -1,7 +1,8 @@
 import { addYears, isWithinInterval } from "date-fns";
 import { eq } from "drizzle-orm";
 import { Crop } from "../crops/crops";
-import { RlsDb } from "../db/db";
+import { RlsDb, Transaction } from "../db/db";
+import { CodedError } from "../errors";
 import { cropRotationYearlyRecurrences, cropRotations, farmIdColumnValue } from "../db/schema";
 
 export type CropRotation = typeof cropRotations.$inferSelect & {
@@ -43,6 +44,7 @@ export type CropRotationByPlotCreateManyInput = {
     sowingDate?: Date;
     fromDate: Date;
     toDate: Date;
+    usage?: number | null;
     recurrence?: CropRotationRecurrenceInput;
   }>;
 };
@@ -55,6 +57,7 @@ export type CropRotationsPlanInput = {
       sowingDate?: Date;
       fromDate: Date;
       toDate: Date;
+      usage?: number | null;
       recurrence?: CropRotationRecurrenceInput;
     }>;
   }>;
@@ -97,6 +100,38 @@ export function expandRecurrence(
   }));
 }
 
+// The occurrence of a plot's rotations that covers the date, from the rotation with the latest start among those
+// that cover it. Shared by the plot endpoints (current rotation, derived usage code), the dashboard and split/merge,
+// so they all agree on a plot's current rotation.
+export function findActiveRotationOccurrence(
+  rotations: CropRotationWithRecurrence[],
+  date: Date
+): CropRotationWithRecurrenceResult | null {
+  // the id breaks ties between rotations with the same start, so all callers pick the same one
+  const latestStartFirst = [...rotations].sort(
+    (a, b) => b.fromDate.getTime() - a.fromDate.getTime() || a.id.localeCompare(b.id)
+  );
+  for (const rotation of latestStartFirst) {
+    const occurrence = expandRecurrence(rotation, date, date).find(
+      (candidate) => candidate.fromDate <= date && candidate.toDate >= date
+    );
+    if (occurrence) return occurrence;
+  }
+  return null;
+}
+
+// A rotation stores its own usage code, the clients preselect the crop's default. Older app versions don't send the
+// field at all: only then the crop's current default is stored. An explicit null means no code.
+export async function cropDefaultUsageCodes(tx: Transaction, cropIds: string[]): Promise<Map<string, number | null>> {
+  const uniqueCropIds = [...new Set(cropIds)];
+  if (uniqueCropIds.length === 0) return new Map();
+  const farmCrops = await tx.query.crops.findMany({
+    where: { id: { in: uniqueCropIds } },
+    columns: { id: true, usage: true },
+  });
+  return new Map(farmCrops.map((crop) => [crop.id, crop.usage]));
+}
+
 export type DateRangeWithRecurrence = {
   fromDate: Date;
   toDate: Date;
@@ -129,7 +164,7 @@ function expandOccurrences(range: DateRangeWithRecurrence, queryFrom: Date, quer
 // Check if two date ranges overlap considering yearly recurrences.
 // Expands both into concrete occurrences and compares timestamps directly —
 // avoids false positives from the day-of-year approach with year-spanning ranges.
-function rangesOverlap(a: DateRangeWithRecurrence, b: DateRangeWithRecurrence): boolean {
+export function rangesOverlap(a: DateRangeWithRecurrence, b: DateRangeWithRecurrence): boolean {
   if (!a.recurrence && !b.recurrence) {
     return a.fromDate <= b.toDate && b.fromDate <= a.toDate;
   }
@@ -151,13 +186,35 @@ function rangesOverlap(a: DateRangeWithRecurrence, b: DateRangeWithRecurrence): 
   return aOccurrences.some(([af, at]) => bOccurrences.some(([bf, bt]) => af <= bt && at >= bf));
 }
 
-// Check for overlapping rotations - pure function taking date ranges
-export function checkRotationOverlaps(ranges: DateRangeWithRecurrence[]): void {
-  for (let i = 0; i < ranges.length; i++) {
-    for (let j = i + 1; j < ranges.length; j++) {
-      if (rangesOverlap(ranges[i], ranges[j])) {
-        throw new Error("Overlapping date ranges");
-      }
+// The end may not lie before the start, the recurrence end not before the end, and a recurring rotation must end
+// before its next occurrence starts (e.g. every year: shorter than a year)
+export function checkRotationDateOrder(range: DateRangeWithRecurrence): void {
+  if (range.toDate < range.fromDate) {
+    throw new CodedError("invalid_date_range", "The end date lies before the start date");
+  }
+  if (range.recurrence?.until && range.recurrence.until < range.toDate) {
+    throw new CodedError("invalid_date_range", "The recurrence end date lies before the end date");
+  }
+  if (range.recurrence && addYears(range.fromDate, range.recurrence.interval) <= range.toDate) {
+    throw new CodedError(
+      "crop_rotation_recurrence_overlap",
+      "The rotation lasts as long as its recurrence interval or longer, its occurrences overlap"
+    );
+  }
+}
+
+// Checks the new ranges against the existing ones and among themselves. Existing ranges are not checked against
+// each other: plots can already hold overlapping rotations (single create had no check before), and those must
+// not block adding a rotation that overlaps nothing.
+export function checkRotationOverlaps(
+  existingRanges: DateRangeWithRecurrence[],
+  newRanges: DateRangeWithRecurrence[]
+): void {
+  for (let i = 0; i < newRanges.length; i++) {
+    const overlapsExisting = existingRanges.some((existingRange) => rangesOverlap(existingRange, newRanges[i]));
+    const overlapsOtherNew = newRanges.slice(i + 1).some((otherNewRange) => rangesOverlap(otherNewRange, newRanges[i]));
+    if (overlapsExisting || overlapsOtherNew) {
+      throw new CodedError("crop_rotation_overlap", "Overlapping date ranges");
     }
   }
 }
@@ -302,13 +359,40 @@ export function cropRotationsApi(rlsDb: RlsDb) {
         recurrence?: CropRotationRecurrenceInput;
       }
     ): Promise<CropRotation> {
+      const newRange: DateRangeWithRecurrence = {
+        fromDate: input.fromDate,
+        toDate: input.toDate,
+        recurrence: input.recurrence
+          ? { interval: input.recurrence.interval ?? 1, until: input.recurrence.until ?? null }
+          : null,
+      };
+      checkRotationDateOrder(newRange);
       const result = await rlsDb.rls(async (tx) => {
         const { recurrence, ...rotationInput } = input;
 
+        // Same overlap check as the batch create, plan and update
+        const existingRotations = await tx.query.cropRotations.findMany({
+          where: { plotId: input.plotId },
+          with: { recurrence: true },
+        });
+        checkRotationOverlaps(
+          existingRotations.map((rotation) => ({
+            fromDate: rotation.fromDate,
+            toDate: rotation.toDate,
+            recurrence: rotation.recurrence,
+          })),
+          [newRange]
+        );
+
+        const defaultUsageCodes = await cropDefaultUsageCodes(tx, [rotationInput.cropId]);
         const [plotCrop] = await tx
           .insert(cropRotations)
           .values({
             ...rotationInput,
+            usage:
+              rotationInput.usage !== undefined
+                ? rotationInput.usage
+                : (defaultUsageCodes.get(rotationInput.cropId) ?? null),
             ...farmIdColumnValue,
           })
           .returning();
@@ -353,9 +437,13 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               }
             : null,
         }));
-        checkRotationOverlaps([...existingRanges, ...newRanges]);
+        newRanges.forEach(checkRotationDateOrder);
+        checkRotationOverlaps(existingRanges, newRanges);
 
-        // Create the rotations
+        const defaultUsageCodes = await cropDefaultUsageCodes(
+          tx,
+          input.crops.map((plotRotation) => plotRotation.cropId)
+        );
         const createdCropRotations = await tx
           .insert(cropRotations)
           .values(
@@ -365,6 +453,10 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               toDate: plotRotation.toDate,
               cropId: plotRotation.cropId,
               sowingDate: plotRotation.sowingDate,
+              usage:
+                plotRotation.usage !== undefined
+                  ? plotRotation.usage
+                  : (defaultUsageCodes.get(plotRotation.cropId) ?? null),
               ...farmIdColumnValue,
             }))
           )
@@ -424,9 +516,11 @@ export function cropRotationsApi(rlsDb: RlsDb) {
                 }
               : null,
           };
-          checkRotationOverlaps([...existingRanges, newRange]);
+          checkRotationDateOrder(newRange);
+          checkRotationOverlaps(existingRanges, [newRange]);
         }
 
+        const cropDefaultUsageCode = (await cropDefaultUsageCodes(tx, [input.cropId])).get(input.cropId) ?? null;
         const createdCropRotations = await tx
           .insert(cropRotations)
           .values(
@@ -436,6 +530,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               toDate: plotRotation.toDate,
               cropId: input.cropId,
               sowingDate: plotRotation.sowingDate,
+              usage: plotRotation.usage !== undefined ? plotRotation.usage : cropDefaultUsageCode,
               ...farmIdColumnValue,
             }))
           )
@@ -475,6 +570,10 @@ export function cropRotationsApi(rlsDb: RlsDb) {
         }
 
         const resultIds: string[] = [];
+        const defaultUsageCodes = await cropDefaultUsageCodes(
+          tx,
+          input.plots.flatMap((plotPlan) => plotPlan.rotations.map((rotation) => rotation.cropId))
+        );
 
         for (const plotPlan of input.plots) {
           // Check for overlaps among the incoming rotations themselves
@@ -485,7 +584,8 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               ? { interval: r.recurrence.interval ?? 1, until: r.recurrence.until ?? null }
               : null,
           }));
-          checkRotationOverlaps(newRanges);
+          newRanges.forEach(checkRotationDateOrder);
+          checkRotationOverlaps([], newRanges);
 
           // Replace: delete all existing rotations for this plot, then create fresh
           await tx.delete(cropRotations).where(eq(cropRotations.plotId, plotPlan.plotId));
@@ -501,6 +601,7 @@ export function cropRotationsApi(rlsDb: RlsDb) {
                 fromDate: r.fromDate,
                 toDate: r.toDate,
                 sowingDate: r.sowingDate,
+                usage: r.usage !== undefined ? r.usage : (defaultUsageCodes.get(r.cropId) ?? null),
                 ...farmIdColumnValue,
               }))
             )
@@ -567,14 +668,24 @@ export function cropRotationsApi(rlsDb: RlsDb) {
               recurrence !== undefined
                 ? recurrence
                   ? {
-                      interval: recurrence.interval ?? 1,
-                      until: recurrence.until ?? null,
+                      // Fields left out of a partial update keep their stored value (the update
+                      // below only sets the sent fields), so check against what ends up stored
+                      interval: recurrence.interval ?? currentRotation.recurrence?.interval ?? 1,
+                      until:
+                        recurrence.until !== undefined ? recurrence.until : (currentRotation.recurrence?.until ?? null),
                     }
                   : null
                 : currentRotation.recurrence,
           };
 
-          checkRotationOverlaps([...existingRanges, updatedRange]);
+          checkRotationDateOrder(updatedRange);
+          checkRotationOverlaps(existingRanges, [updatedRange]);
+        }
+
+        // A crop change without the field (older app versions) takes the new crop's default, not the old crop's code
+        if (rotationData.cropId && rotationData.cropId !== currentRotation.cropId && rotationData.usage === undefined) {
+          const defaultUsageCodes = await cropDefaultUsageCodes(tx, [rotationData.cropId]);
+          rotationData.usage = defaultUsageCodes.get(rotationData.cropId) ?? null;
         }
 
         // Update the rotation

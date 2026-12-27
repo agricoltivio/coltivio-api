@@ -53,7 +53,14 @@ export function farmsApi(rlsDb: RlsDb, t: TFunction) {
           tx
             .select({ type: tables.animals.type, count: count() })
             .from(tables.animals)
-            .where(and(eq(tables.animals.farmId, farmId), isNull(tables.animals.dateOfDeath)))
+            // animals of other farms are not part of the herd
+            .where(
+              and(
+                eq(tables.animals.farmId, farmId),
+                eq(tables.animals.external, false),
+                isNull(tables.animals.dateOfDeath)
+              )
+            )
             .groupBy(tables.animals.type),
 
           tx.query.cropRotations.findMany({
@@ -98,18 +105,12 @@ export function farmsApi(rlsDb: RlsDb, t: TFunction) {
         // assign user to farm as owner
         await tx.insert(tables.farmMembers).values({ farmId: createdFarm.id, userId, role: "owner" });
 
-        if (!farm.federalId) {
-          await tx
-            .insert(tables.crops)
-            .values([
-              {
-                farmId: createdFarm.id,
-                name: t("crops.natural_meadow"),
-                category: "grass",
-              },
-            ])
-            .returning();
-        }
+        // every farm starts with Naturwiese, the import of federal plots reuses it for the meadow codes
+        await tx.insert(tables.crops).values({
+          farmId: createdFarm.id,
+          name: t("crops.natural_meadow"),
+          category: "grass",
+        });
 
         if (farm.federalId) {
           // geometry plus usage identifies a plot, the federal table has no stable id. The same area can carry

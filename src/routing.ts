@@ -3,6 +3,11 @@ import {
   createAnimalEndpoint,
   createHerdEndpoint,
   createOutdoorScheduleEndpoint,
+  createOutdoorScheduleOverrideEndpoint,
+  deleteOutdoorScheduleOverrideEndpoint,
+  getHerdOutdoorScheduleOverridesEndpoint,
+  getOutdoorScheduleOverrideByIdEndpoint,
+  updateOutdoorScheduleOverrideEndpoint,
   deleteAnimalEndpoint,
   deleteHerdEndpoint,
   deleteOutdoorScheduleEndpoint,
@@ -37,6 +42,22 @@ import {
   updateAnimalJournalEntryEndpoint,
 } from "./animals/animal-journal.endpoint";
 import {
+  createAnimalWeightEndpoint,
+  deleteAnimalWeightEndpoint,
+  listAnimalWeightsEndpoint,
+  updateAnimalWeightEndpoint,
+} from "./animals/animal-weights.endpoint";
+import {
+  createAnimalHeatEndpoint,
+  createAnimalHeatsBatchEndpoint,
+  deleteAnimalHeatEndpoint,
+  getBreedingCalendarEndpoint,
+  getGestationSettingsEndpoint,
+  listAnimalHeatsEndpoint,
+  updateAnimalHeatEndpoint,
+  updateGestationSettingsEndpoint,
+} from "./animals/breeding.endpoint";
+import {
   createContactEndpoint,
   deleteContactEndpoint,
   getContactByIdEndpoint,
@@ -55,6 +76,8 @@ import {
   createSponsorshipPaymentEndpoint,
   getSponsorshipPaymentEndpoint,
   updateSponsorshipPaymentEndpoint,
+  markSponsorshipPeriodPaidEndpoint,
+  unmarkSponsorshipPeriodPaidEndpoint,
   deleteSponsorshipPaymentEndpoint,
 } from "./sponsorships/sponsorships.endpoint";
 import {
@@ -67,6 +90,8 @@ import {
 import {
   createEarTagRangeEndpoint,
   deleteEarTagRangeEndpoint,
+  deleteEarTagEndpoint,
+  updateEarTagEndpoint,
   getAvailableEarTagsEndpoint,
   getEarTagsEndpoint,
 } from "./ear-tags/ear-tags.endpoint";
@@ -167,6 +192,30 @@ import {
   updateFertilizerEndpoint,
 } from "./fertilization/fertilizers.endpoint";
 import {
+  createSeedEndpoint,
+  deleteSeedEndpoint,
+  getFarmSeedsEndpoint,
+  getSeedByIdEndpoint,
+  seedInUseEndpoint,
+  updateSeedEndpoint,
+} from "./seeds/seeds.endpoint";
+import {
+  createSowingPresetEndpoint,
+  createSowingsEndpoint,
+  deleteSowingEndpoint,
+  deleteSowingPresetEndpoint,
+  getSowingByIdEndpoint,
+  getSowingPresetByIdEndpoint,
+  getSowingPresetsEndpoint,
+  getSowingsForFarmEndpoint,
+  getSowingsForPlotEndpoint,
+  getSowingSummaryForFarmEndpoint,
+  getSowingSummaryForPlotEndpoint,
+  getSowingUnitsEndpoint,
+  updateSowingEndpoint,
+  updateSowingPresetEndpoint,
+} from "./sowings/sowings.endpoint";
+import {
   createCropEndpoint,
   deleteCropEndpoint,
   getFarmCropsEndpoint,
@@ -182,6 +231,7 @@ import {
 } from "./crops/crops.endpoint";
 import {
   createPlotEndpoint,
+  getCropForUsageCodeEndpoint,
   deletePlotEndpoint,
   getFarmPlotsEndpoint,
   getPlotByIdEndpoint,
@@ -301,6 +351,7 @@ import {
 import { sendFieldCalendarReport, downloadFieldCalendarReport } from "./reports/field-calendar-reports.endpoint";
 import { downloadTreatmentReport } from "./reports/treatment-reports.endpoint";
 import { downloadOutdoorJournalReport } from "./reports/outdoor-journal-reports.endpoint";
+import { downloadJournalReport } from "./reports/journal-reports.endpoint";
 import {
   createMeadowEndpoint,
   deleteMeadowEndpoint,
@@ -323,6 +374,9 @@ import {
   requestWikiImageSignedUrlEndpoint,
   registerWikiImageEndpoint,
   deleteWikiImageEndpoint,
+  requestWikiAttachmentSignedUrlEndpoint,
+  registerWikiAttachmentEndpoint,
+  deleteWikiAttachmentEndpoint,
   listWikiTagsEndpoint,
   upsertWikiTagEndpoint,
   getMyWikiChangeRequestsEndpoint,
@@ -350,6 +404,9 @@ import {
   requestWikiChangesEndpoint,
   createWikiCategoryEndpoint,
   deleteWikiCategoryEndpoint,
+  getWikiPendingAttachmentsEndpoint,
+  approveWikiAttachmentEndpoint,
+  rejectWikiAttachmentEndpoint,
 } from "./wiki/wiki-moderation.endpoint";
 import {
   createSubscriptionCheckoutEndpoint,
@@ -381,8 +438,13 @@ import {
   updateForumReplyEndpoint,
   deleteForumReplyEndpoint,
   setForumThreadSubscriptionEndpoint,
+  uploadForumImageEndpoint,
 } from "./forum/forum.endpoint";
-import { setForumThreadStatusEndpoint, pinForumThreadEndpoint } from "./forum/forum-moderation.endpoint";
+import {
+  setForumThreadStatusEndpoint,
+  pinForumThreadEndpoint,
+  removeForumImageEndpoint,
+} from "./forum/forum-moderation.endpoint";
 import { createHandoffTokenEndpoint, exchangeHandoffTokenEndpoint } from "./auth/handoff.endpoint";
 import { registerPushTokenEndpoint, unregisterPushTokenEndpoint } from "./push/push-tokens.endpoint";
 import { resendVerificationEmailEndpoint, verifyEmailEndpoint } from "./user/user-verification.endpoint";
@@ -401,10 +463,30 @@ import {
   requestFarmJournalImageSignedUrlEndpoint,
   updateFarmJournalEntryEndpoint,
 } from "./farm/farm-journal.endpoint";
+import { listCombinedJournalEntriesEndpoint } from "./journal/journal.endpoint";
+import {
+  deletePrecipitationEndpoint,
+  getPrecipitationStationEndpoint,
+  listNearestWeatherStationsEndpoint,
+  listPrecipitationEndpoint,
+  setPrecipitationEndpoint,
+  setPrecipitationStationEndpoint,
+} from "./weather/precipitation.endpoint";
 
 export const routing: Routing = {
   healthz: healthEndpoint,
   v1: {
+    // farm, plot and animal journal entries in one list
+    journal: listCombinedJournalEntriesEndpoint,
+    // daily precipitation of the farm, entered or imported from MeteoSwiss
+    precipitation: {
+      "": { get: listPrecipitationEndpoint },
+      byDate: {
+        ":date": { put: setPrecipitationEndpoint, delete: deletePrecipitationEndpoint },
+      },
+      stations: { get: listNearestWeatherStationsEndpoint },
+      station: { get: getPrecipitationStationEndpoint, put: setPrecipitationStationEndpoint },
+    },
     layers: {
       plots: {
         bbox: getPlotsLayerForBoundingBoxEndpoint,
@@ -523,6 +605,7 @@ export const routing: Routing = {
         get: getFarmPlotsEndpoint,
         post: createPlotEndpoint,
       },
+      cropForUsageCode: getCropForUsageCodeEndpoint,
       import: {
         preview: previewPlotShapefileImportEndpoint,
         commit: commitPlotShapefileImportEndpoint,
@@ -542,6 +625,8 @@ export const routing: Routing = {
           fertilizerApplicationSummary: getFertilizerApplicationSummaryForPlotEndpoint,
           harvests: getHarvestsForPlotEndpoint,
           harvestSummary: getHarvestSummaryForPlotEndpoint,
+          sowings: getSowingsForPlotEndpoint,
+          sowingSummary: getSowingSummaryForPlotEndpoint,
           split: splitPlotEndpoint,
           journal: { "": { get: listPlotJournalEntriesEndpoint, post: createPlotJournalEntryEndpoint } },
         },
@@ -778,6 +863,50 @@ export const routing: Routing = {
         },
       },
     },
+    seeds: {
+      "": {
+        get: getFarmSeedsEndpoint,
+        post: createSeedEndpoint,
+      },
+      byId: {
+        ":seedId": {
+          "": {
+            get: getSeedByIdEndpoint,
+            patch: updateSeedEndpoint,
+            delete: deleteSeedEndpoint,
+          },
+          inUse: seedInUseEndpoint,
+        },
+      },
+    },
+    sowings: {
+      "": {
+        get: getSowingsForFarmEndpoint,
+        post: createSowingsEndpoint,
+      },
+      byId: {
+        ":sowingId": {
+          get: getSowingByIdEndpoint,
+          delete: deleteSowingEndpoint,
+          patch: updateSowingEndpoint,
+        },
+      },
+      summaries: getSowingSummaryForFarmEndpoint,
+      units: getSowingUnitsEndpoint,
+      presets: {
+        "": {
+          get: getSowingPresetsEndpoint,
+          post: createSowingPresetEndpoint,
+        },
+        byId: {
+          ":presetId": {
+            get: getSowingPresetByIdEndpoint,
+            patch: updateSowingPresetEndpoint,
+            delete: deleteSowingPresetEndpoint,
+          },
+        },
+      },
+    },
     reports: {
       fieldcalendar: {
         email: sendFieldCalendarReport,
@@ -788,6 +917,9 @@ export const routing: Routing = {
       },
       outdoorjournal: {
         download: downloadOutdoorJournalReport,
+      },
+      journal: {
+        download: downloadJournalReport,
       },
       animals: {
         download: downloadAnimalsReport,
@@ -818,7 +950,20 @@ export const routing: Routing = {
           customOutdoorJournalCategories: setCustomOutdoorJournalCategoriesEndpoint,
           journal: { "": { get: listAnimalJournalEntriesEndpoint, post: createAnimalJournalEntryEndpoint } },
           parasiteHistory: getAnimalParasiteHistoryEndpoint,
+          weights: { "": { get: listAnimalWeightsEndpoint, post: createAnimalWeightEndpoint } },
+          heats: { "": { get: listAnimalHeatsEndpoint, post: createAnimalHeatEndpoint } },
         },
+      },
+      weights: {
+        byId: { ":weightId": { patch: updateAnimalWeightEndpoint, delete: deleteAnimalWeightEndpoint } },
+      },
+      heats: {
+        batch: createAnimalHeatsBatchEndpoint,
+        byId: { ":heatId": { patch: updateAnimalHeatEndpoint, delete: deleteAnimalHeatEndpoint } },
+      },
+      breedingCalendar: {
+        "": { get: getBreedingCalendarEndpoint },
+        gestationSettings: { get: getGestationSettingsEndpoint, put: updateGestationSettingsEndpoint },
       },
       journal: {
         byId: {
@@ -853,6 +998,12 @@ export const routing: Routing = {
                 post: createOutdoorScheduleEndpoint,
               },
             },
+            outdoorScheduleOverrides: {
+              "": {
+                get: getHerdOutdoorScheduleOverridesEndpoint,
+                post: createOutdoorScheduleOverrideEndpoint,
+              },
+            },
           },
         },
         outdoorSchedules: {
@@ -861,6 +1012,15 @@ export const routing: Routing = {
               get: getOutdoorScheduleByIdEndpoint,
               patch: updateOutdoorScheduleEndpoint,
               delete: deleteOutdoorScheduleEndpoint,
+            },
+          },
+        },
+        outdoorScheduleOverrides: {
+          byId: {
+            ":outdoorScheduleOverrideId": {
+              get: getOutdoorScheduleOverrideByIdEndpoint,
+              patch: updateOutdoorScheduleOverrideEndpoint,
+              delete: deleteOutdoorScheduleOverrideEndpoint,
             },
           },
         },
@@ -874,6 +1034,9 @@ export const routing: Routing = {
           post: createEarTagRangeEndpoint,
           delete: deleteEarTagRangeEndpoint,
         },
+      },
+      byId: {
+        ":earTagId": { patch: updateEarTagEndpoint, delete: deleteEarTagEndpoint },
       },
     },
     drugs: {
@@ -1036,6 +1199,12 @@ export const routing: Routing = {
               },
             },
           },
+          paidPeriods: {
+            "": { post: markSponsorshipPeriodPaidEndpoint },
+            byId: {
+              ":paidPeriodId": { delete: unmarkSponsorshipPeriodPaidEndpoint },
+            },
+          },
         },
       },
     },
@@ -1076,6 +1245,18 @@ export const routing: Routing = {
         "": registerWikiImageEndpoint,
         byId: {
           ":imageId": deleteWikiImageEndpoint,
+        },
+      },
+      attachments: {
+        signedUrl: requestWikiAttachmentSignedUrlEndpoint,
+        "": registerWikiAttachmentEndpoint,
+        pending: getWikiPendingAttachmentsEndpoint,
+        byId: {
+          ":attachmentId": {
+            "": deleteWikiAttachmentEndpoint,
+            approve: approveWikiAttachmentEndpoint,
+            reject: rejectWikiAttachmentEndpoint,
+          },
         },
       },
       categories: listWikiCategoriesEndpoint,
@@ -1192,6 +1373,12 @@ export const routing: Routing = {
             patch: updateForumReplyEndpoint,
             delete: deleteForumReplyEndpoint,
           },
+        },
+      },
+      images: {
+        "": { post: uploadForumImageEndpoint },
+        byId: {
+          ":imageId": { delete: removeForumImageEndpoint },
         },
       },
     },

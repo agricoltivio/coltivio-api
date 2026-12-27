@@ -1,7 +1,11 @@
 import { animalsApi } from "../animals/animals";
 import { animalJournalApi } from "../animals/animal-journal";
+import { animalWeightsApi } from "../animals/animal-weights";
+import { breedingApi } from "../animals/breeding";
 import { plotJournalApi } from "../plots/plot-journal";
 import { farmJournalApi } from "../farm/farm-journal";
+import { journalApi } from "../journal/journal";
+import { precipitationApi } from "../weather/precipitation";
 import { dashboardApi } from "../dashboard/dashboard";
 import { contactsApi } from "../contacts/contacts";
 import { cropRotationsApi } from "../crop-rotations/crop-rotations";
@@ -24,6 +28,8 @@ import { farmInvitesApi } from "../farm/farm-invites";
 import { fertilizerApplicationsApi } from "../fertilization/fertilizer-applications";
 import { fertilizersApi } from "../fertilization/fertilizers";
 import { harvestsApi } from "../harvests/harvests";
+import { seedsApi } from "../seeds/seeds";
+import { sowingsApi } from "../sowings/sowings";
 import { federalPlotsLayerApi } from "../layer/federal-farm-plots";
 import { cropProtectionApplicationsApi } from "../crop-protection/crop-protection-applications";
 import { plotsApi } from "../plots/plots";
@@ -35,11 +41,13 @@ import { TFunction } from "i18next";
 import { fieldCalendarReportsApi } from "../reports/field-calendar-reports";
 import { treatmentReportsApi } from "../reports/treatment-reports";
 import { outdoorJournalReportsApi } from "../reports/outdoor-journal-reports";
+import { journalReportsApi } from "../reports/journal-reports";
 import { animalsReportsApi } from "../reports/animals-reports";
 import { wikiApi } from "../wiki/wiki";
 import { wikiModerationApi } from "../wiki/wiki-moderation";
 import { forumApi } from "../forum/forum";
 import { forumModerationApi } from "../forum/forum-moderation";
+import { forumImagesApi } from "../forum/forum-images";
 import { tasksApi } from "../tasks/tasks";
 import { membershipApi } from "../membership/membership";
 import { donationsApi } from "../donations/donations";
@@ -62,17 +70,24 @@ export function sessionApi(db: RlsDb, t: TFunction, locale: string) {
     harvests: harvestsApi(db),
     fertilizerApplications: fertilizerApplicationsApi(db),
     fertilizers: fertilizersApi(db),
+    seeds: seedsApi(db),
+    sowings: sowingsApi(db),
     tillages: tillagesApi(db),
     cropProtectionProducts: cropProtectionProductsApi(db),
     cropProtectionApplications: cropProtectionApplicationsApi(db),
     fieldCalendarReports: fieldCalendarReportsApi(db, t, locale),
     treatmentReports: treatmentReportsApi(db, t, locale),
     outdoorJournalReports: outdoorJournalReportsApi(db, t, locale),
+    journalReports: journalReportsApi(db, t, locale),
     animalsReports: animalsReportsApi(db, t, locale),
     animals: animalsApi(db, t),
     animalJournal: animalJournalApi(db),
+    animalWeights: animalWeightsApi(db),
+    breeding: breedingApi(db),
     plotJournal: plotJournalApi(db),
     farmJournal: farmJournalApi(db),
+    journal: journalApi(db),
+    precipitation: precipitationApi(db),
     earTags: earTagsApi(db),
     drugs: drugsApi(db),
     treatments: treatmentsApi(db),
@@ -89,6 +104,7 @@ export function sessionApi(db: RlsDb, t: TFunction, locale: string) {
     wikiModeration: wikiModerationApi(db),
     forum: forumApi(db),
     forumModeration: forumModerationApi(db),
+    forumImages: forumImagesApi(db),
     tasks: tasksApi(db, t, locale),
     membership: membershipApi(db),
     donations: donationsApi(db),

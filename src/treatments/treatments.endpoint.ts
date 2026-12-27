@@ -31,7 +31,15 @@ export const treatmentSchema = z.object({
   createdBy: z.string().nullable(),
 });
 
+const animalTreatmentDoseSchema = z.object({
+  animalId: z.string(),
+  animalWeightKg: z.number().nullable(),
+  effectiveDoseValue: z.number().nullable(),
+});
+
 export const treatmentWithRelationsSchema = treatmentSchema.extend({
+  // Weight of each animal at treatment time and the effective amount for per-kg doses
+  animalDoses: z.array(animalTreatmentDoseSchema).optional(),
   get animals() {
     return z.array(animalSchema);
   },
@@ -41,7 +49,7 @@ export const treatmentWithRelationsSchema = treatmentSchema.extend({
 });
 
 const createTreatmentSchema = z.object({
-  animalIds: z.array(z.string()).min(1),
+  animalIds: z.array(z.string()).min(1).max(10000),
   drugId: z.string().optional().nullable(),
   startDate: ez.dateIn(),
   endDate: ez.dateIn(),
@@ -57,10 +65,24 @@ const createTreatmentSchema = z.object({
   isAntibiotic: z.boolean().optional().default(false),
   criticalAntibiotic: z.boolean(),
   antibiogramAvailable: z.boolean(),
+  // Weight of each animal at treatment time. When sent (also as an empty list), weights and effective amounts are
+  // stored exactly as sent, animals missing from the lists get none. Clients without it (app 1.0.10) get the
+  // latest weight entry on or before startDate and dose × weight for per-kg doses.
+  animalWeights: z
+    .array(z.object({ animalId: z.string(), weightKg: z.number().positive().nullable() }))
+    .max(10000)
+    .optional(),
+  // Effective amount per animal. Without animalWeights only the amounts entered by hand, the rest is computed.
+  effectiveDoseOverrides: z
+    .array(z.object({ animalId: z.string(), effectiveDoseValue: z.number().nonnegative().nullable() }))
+    .max(10000)
+    .optional(),
 });
 
 const updateTreatmentSchema = createTreatmentSchema.partial().extend({
   treatmentId: z.string(),
+  // Without this, partial() keeps the create default and every PATCH omitting it would reset it to false
+  isAntibiotic: z.boolean().optional(),
 });
 
 export const getTreatmentByIdEndpoint = treatmentsRead.build({
@@ -117,7 +139,9 @@ export const updateTreatmentEndpoint = treatmentsWrite.build({
   output: treatmentSchema,
   handler: async ({ input, ctx: { treatments } }) => {
     const { treatmentId, ...data } = input;
-    return treatments.updateTreatment(treatmentId, data);
+    const treatment = await treatments.updateTreatment(treatmentId, data);
+    if (!treatment) throw createHttpError(404, "Treatment not found");
+    return treatment;
   },
 });
 

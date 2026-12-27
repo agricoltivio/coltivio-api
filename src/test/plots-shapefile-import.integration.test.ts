@@ -13,6 +13,18 @@ import federalFarmPlotsFixture from "./fixtures/federal-farm-plots.json";
 
 type ParseError = { code: string; value?: string };
 
+// Usage code per plot of a farm, stored on its crop rotation
+async function derivedPlotUsages(farmId: string): Promise<Map<string, number | null>> {
+  const rows = await getAdminDb()
+    .select({
+      plotId: schema.cropRotations.plotId,
+      usage: schema.cropRotations.usage,
+    })
+    .from(schema.cropRotations)
+    .where(sql`${schema.cropRotations.farmId} = ${farmId}`);
+  return new Map(rows.map((row) => [row.plotId, row.usage]));
+}
+
 type PreviewRow = {
   rowNumber: number;
   externalId: string | null;
@@ -446,7 +458,7 @@ describe("Plot shapefile import — preview + commit", () => {
     expect(storedPlot.distance_to_first_vertex).toBeLessThan(0.05);
     expect(Math.abs(storedPlot.area - 10000)).toBeLessThan(1);
 
-    // crops: Naturwiese reused for 613, one crop per further code, no duplicate names
+    // crops: Naturwiese reused for 613 (the code goes on the rotation), one crop per further code, no duplicate names
     const crops = await db
       .select()
       .from(schema.crops)
@@ -454,8 +466,11 @@ describe("Plot shapefile import — preview + commit", () => {
     expect(new Set(crops.map((crop) => crop.name)).size).toBe(crops.length);
     const naturwiese = crops.find((crop) => crop.name === "Naturwiese")!;
     expect(naturwiese.id).toBe(initialCrops[0].id);
-    expect(naturwiese.usageCodes).toEqual([613]);
+    expect(naturwiese.usage).toBeNull();
+    expect(crops.find((crop) => crop.name === "Winterweizen")!.usage).toBe(513);
     expect(crops.map((crop) => crop.name).sort()).toEqual(["Kunstwiese", "Naturwiese", "Wald", "Winterweizen"]);
+    // every plot derives the usage code of its row
+    expect([...(await derivedPlotUsages(farmId)).values()].sort()).toEqual(rows.map((row) => row.usage).sort());
 
     const rotations = await db
       .select({ fromDate: schema.cropRotations.fromDate, toDate: schema.cropRotations.toDate })
@@ -478,8 +493,42 @@ describe("Plot shapefile import — preview + commit", () => {
       .from(schema.crops)
       .where(sql`${schema.crops.farmId} = ${farmId}`);
     expect(cropsAfter).toHaveLength(4);
-    expect(cropsAfter.filter((crop) => crop.usageCodes.includes(513))).toHaveLength(1);
+    expect(cropsAfter.filter((crop) => crop.usage === 513)).toHaveLength(1);
     expect(await db.$count(schema.cropRotations)).toBe(8);
+  });
+
+  it("reuses a renamed crop the farm already grows with the code instead of matching by name", async () => {
+    const { jwt, farmId } = await createUserWithFarm();
+    const first = await previewSample(jwt);
+    expect((await commit(jwt, { rows: first.rows.map(toCommitRow) })).status).toBe(200);
+
+    // Naturwiese carries 613 only on its rotation (no default), the user renames it
+    const db = getAdminDb();
+    const [naturwiese] = await db
+      .select()
+      .from(schema.crops)
+      .where(sql`${schema.crops.farmId} = ${farmId} and ${schema.crops.name} = 'Naturwiese'`);
+    const renameRes = await request("PATCH", `/v1/crops/byId/${naturwiese.id}`, { name: "Wiese Hinterhof" }, jwt);
+    expect(renameRes.status).toBe(200);
+
+    // a second import with 613 reuses the renamed crop, no new Naturwiese
+    const second = await previewSample(jwt, ORIGIN_X + 5000, ORIGIN_Y);
+    expect((await commit(jwt, { rows: second.rows.map(toCommitRow) })).status).toBe(200);
+    const cropsAfter = await db
+      .select()
+      .from(schema.crops)
+      .where(sql`${schema.crops.farmId} = ${farmId}`);
+    expect(cropsAfter.map((crop) => crop.name).sort()).toEqual([
+      "Kunstwiese",
+      "Wald",
+      "Wiese Hinterhof",
+      "Winterweizen",
+    ]);
+    const meadowRotations = await db
+      .select({ usage: schema.cropRotations.usage })
+      .from(schema.cropRotations)
+      .where(sql`${schema.cropRotations.cropId} = ${naturwiese.id}`);
+    expect(meadowRotations.map((rotation) => rotation.usage)).toEqual([613, 613]);
   });
 
   it("preview flags rows that overlap existing plots and commit rejects them", async () => {
@@ -511,6 +560,36 @@ describe("Plot shapefile import — preview + commit", () => {
     // a row that only shares a border is accepted
     const neighbourRes = await commit(jwt, { rows: [toCommitRow(rows[1])] });
     expect(neighbourRes.status).toBe(200);
+  });
+
+  it("preview and commit still work when an existing plot is stored with an invalid geometry", async () => {
+    const { jwt } = await createUserWithFarm();
+    const { rows } = await previewSample(jwt);
+    const createRes = await request("POST", "/v1/plots", toCommitRow(rows[0]), jwt);
+    expect(createRes.status).toBe(200);
+    const existingPlot = ((await createRes.json()) as { data: { id: string } }).data;
+
+    // Turn the stored plot into a self-intersecting bowtie over the same area, as older or hand-drawn plots can
+    // be. Intersecting it unrepaired fails with a GEOS TopologyException.
+    const db = getAdminDb();
+    await db.execute(sql`
+      UPDATE ${schema.plots} SET geometry = ST_SetSRID(ST_GeomFromText(format(
+        'MULTIPOLYGON(((%s %s, %s %s, %s %s, %s %s, %s %s)))',
+        bounds.xmin, bounds.ymin, bounds.xmax, bounds.ymax, bounds.xmax, bounds.ymin, bounds.xmin, bounds.ymax,
+        bounds.xmin, bounds.ymin)), 4326)
+      FROM (SELECT ST_XMin(geometry) AS xmin, ST_YMin(geometry) AS ymin, ST_XMax(geometry) AS xmax,
+              ST_YMax(geometry) AS ymax FROM ${schema.plots} WHERE ${schema.plots.id} = ${existingPlot.id}) AS bounds
+      WHERE ${schema.plots.id} = ${existingPlot.id}
+    `);
+    const [validity] = await db.execute<{ valid: boolean }>(
+      sql`SELECT ST_IsValid(geometry) AS valid FROM ${schema.plots} WHERE ${schema.plots.id} = ${existingPlot.id}`
+    );
+    expect(validity.valid).toBe(false);
+
+    const secondPreview = await previewSample(jwt);
+    expect(secondPreview.rows[0].overlappingPlotIds).toEqual([existingPlot.id]);
+    const commitRes = await commit(jwt, { rows: [toCommitRow(rows[0])] });
+    expect(commitRes.status).toBe(409);
   });
 
   it("ignores sliver overlaps below 1% of the smaller plot", async () => {
@@ -620,7 +699,7 @@ describe("Plot shapefile import — preview + commit", () => {
       .select()
       .from(schema.crops)
       .where(sql`${schema.crops.farmId} = ${farmId}`);
-    expect(crops.some((crop) => crop.usageCodes.includes(950) || crop.usageCodes.includes(921))).toBe(false);
+    expect(crops.some((crop) => crop.usage === 950 || crop.usage === 921)).toBe(false);
     expect(await db.$count(schema.cropRotations)).toBe(4);
 
     // second import of the same file: the plots overlap, the overlays are already there
@@ -649,7 +728,9 @@ describe("Plot shapefile import — preview + commit", () => {
       .from(schema.plots)
       .where(sql`${schema.plots.farmId} = ${farmId}`);
     expect(plots).toHaveLength(52);
-    expect(plots.some((plot) => plot.usage !== null && plot.usage >= 921 && plot.usage <= 951)).toBe(false);
+    const usages = [...(await derivedPlotUsages(farmId)).values()];
+    expect(usages).toHaveLength(52);
+    expect(usages.some((usage) => usage !== null && usage >= 921 && usage <= 951)).toBe(false);
 
     const overlays = await db
       .select()
@@ -670,7 +751,7 @@ describe("Plot shapefile import — preview + commit", () => {
       .from(schema.crops)
       .where(sql`${schema.crops.farmId} = ${farmId}`);
     const overlayCodes = [921, 922, 924, 950];
-    expect(crops.some((crop) => crop.usageCodes.some((code) => overlayCodes.includes(code)))).toBe(false);
+    expect(crops.some((crop) => crop.usage !== null && overlayCodes.includes(crop.usage))).toBe(false);
   });
 
   it("leaves 595 out of a real federal farm", async () => {
@@ -684,7 +765,7 @@ describe("Plot shapefile import — preview + commit", () => {
       .from(schema.plots)
       .where(sql`${schema.plots.farmId} = ${farmId}`);
     expect(plots).toHaveLength(83);
-    expect(plots.some((plot) => plot.usage === 595)).toBe(false);
+    expect([...(await derivedPlotUsages(farmId)).values()].includes(595)).toBe(false);
     expect(await db.$count(schema.plotOverlays, sql`${schema.plotOverlays.farmId} = ${farmId}`)).toBe(0);
   });
 

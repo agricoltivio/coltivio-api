@@ -76,6 +76,41 @@ describe("Treatments CRUD", () => {
     expect(getBody.data.animals).toHaveLength(2);
   });
 
+  it("rejects foreign animal IDs on create and update, including when not first", async () => {
+    const { jwt } = await createUserWithFarm({}, `treatments-local-${Date.now()}@test.ch`);
+    const { jwt: foreignJwt } = await createUserWithFarm({}, `treatments-foreign-${Date.now()}@test.ch`);
+    const localAnimal = await createAnimal(jwt, { name: "Local" });
+    const foreignAnimal = await createAnimal(foreignJwt, { name: "Foreign" });
+
+    const createRes = await request(
+      "POST",
+      "/v1/treatments",
+      {
+        name: "Cross-farm treatment",
+        startDate: "2025-02-01",
+        endDate: "2025-02-03",
+        criticalAntibiotic: false,
+        antibiogramAvailable: false,
+        animalIds: [localAnimal.id, foreignAnimal.id],
+      },
+      jwt
+    );
+    expect(createRes.status).toBe(400);
+
+    const treatment = await createTreatment(jwt, [localAnimal.id], { name: "Local treatment" });
+    const updateRes = await request(
+      "PATCH",
+      `/v1/treatments/byId/${treatment.id}`,
+      { animalIds: [localAnimal.id, foreignAnimal.id] },
+      jwt
+    );
+    expect(updateRes.status).toBe(400);
+
+    const getRes = await request("GET", `/v1/treatments/byId/${treatment.id}`, undefined, jwt);
+    const body = (await getRes.json()) as { data: { animals: Array<{ id: string }> } };
+    expect(body.data.animals.map((animal) => animal.id)).toEqual([localAnimal.id]);
+  });
+
   it("creates treatment with drug reference and marks drug in use", async () => {
     const { jwt } = await createUserWithFarm();
     const animal = await createAnimal(jwt);
@@ -96,6 +131,62 @@ describe("Treatments CRUD", () => {
     const inUseRes = await request("GET", `/v1/drugs/byId/${drug.id}/inUse`, undefined, jwt);
     const inUseBody = (await inUseRes.json()) as { data: { inUse: boolean } };
     expect(inUseBody.data.inUse).toBe(true);
+  });
+
+  it("creates a treatment with a drug not defined for the animal type, without usable dates", async () => {
+    const { jwt } = await createUserWithFarm();
+    // The default drug only has waiting times for cows
+    const goat = await createAnimal(jwt, { name: "Goaty", type: "goat" });
+    const drug = await createDrug(jwt, { name: "Cow Only Drug" });
+
+    const treatment = await createTreatment(jwt, [goat.id], {
+      name: "Off-label",
+      drugId: drug.id,
+    });
+
+    const db = getAdminDb();
+    const dbTreatment = await db.query.treatments.findFirst({
+      where: { id: treatment.id },
+    });
+    expect(dbTreatment!.drugId).toBe(drug.id);
+    expect(dbTreatment!.milkUsableDate).toBeNull();
+    expect(dbTreatment!.meatUsableDate).toBeNull();
+  });
+
+  it("stores the usable dates as sent instead of deriving them from the drug", async () => {
+    const { jwt } = await createUserWithFarm();
+    const animal = await createAnimal(jwt);
+    // Default drug: 3 days milk, 14 days meat for cows; the user overrides both
+    const drug = await createDrug(jwt);
+
+    const treatment = await createTreatment(jwt, [animal.id], {
+      drugId: drug.id,
+      endDate: "2025-01-03",
+      milkUsableDate: "2025-01-10",
+      meatUsableDate: "2025-02-01",
+    });
+
+    const db = getAdminDb();
+    const dbTreatment = await db.query.treatments.findFirst({
+      where: { id: treatment.id },
+    });
+    expect(dbTreatment!.milkUsableDate?.toISOString().slice(0, 10)).toBe("2025-01-10");
+    expect(dbTreatment!.meatUsableDate?.toISOString().slice(0, 10)).toBe("2025-02-01");
+  });
+
+  it("accepts animals of different types on create and when changing the animals", async () => {
+    const { jwt } = await createUserWithFarm();
+    const cow = await createAnimal(jwt, { name: "Cow" });
+    const goat = await createAnimal(jwt, { name: "Goat", type: "goat" });
+    const sheep = await createAnimal(jwt, { name: "Sheep", type: "sheep" });
+
+    const treatment = await createTreatment(jwt, [cow.id, goat.id], { name: "Hoof trimming" });
+
+    const res = await request("PATCH", `/v1/treatments/byId/${treatment.id}`, { animalIds: [goat.id, sheep.id] }, jwt);
+    expect(res.status).toBe(200);
+    const db = getAdminDb();
+    const links = await db.query.animalTreatments.findMany({ where: { treatmentId: treatment.id } });
+    expect(links.map((link) => link.animalId).sort()).toEqual([goat.id, sheep.id].sort());
   });
 
   it("updates a treatment", async () => {

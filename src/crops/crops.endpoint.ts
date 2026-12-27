@@ -21,7 +21,8 @@ export const cropSchema = z.object({
   category: cropCategorySchema,
   familyId: z.string().nullable(),
   variety: z.string().nullable(),
-  usageCodes: z.array(z.number()),
+  // default federal usage code, preselected for new crop rotations of the crop
+  usage: z.number().nullable(),
   waitingTimeInYears: z.number().nullable(),
   additionalNotes: z.string().nullable(),
   family: cropFamilySchema.nullable(),
@@ -31,13 +32,14 @@ const createCropSchema = z.object({
   name: z.string(),
   category: cropCategorySchema,
   variety: z.string().optional(),
-  usageCodes: z.array(z.number()).default([]),
+  usage: z.number().int().optional(),
   waitingTimeInYears: z.number().optional(),
   familyId: z.string().optional(),
   additionalNotes: z.string().optional(),
 });
 
 const updateCropSchema = createCropSchema.partial().extend({
+  usage: z.number().int().optional().nullable(),
   waitingTimeInYears: z.number().optional().nullable(),
   familyId: z.string().optional().nullable(),
 });
@@ -96,6 +98,10 @@ export const deleteCropEndpoint = cropsWrite.build({
   input: z.object({ cropId: z.string() }),
   output: z.object({}),
   handler: async ({ input: { cropId }, ctx: { crops } }) => {
+    // referenced crops can't be deleted, the foreign keys would otherwise fail with a 500
+    if (await crops.cropInUse(cropId)) {
+      throw createHttpError(409, "Crop is in use");
+    }
     await crops.deleteCrop(cropId);
     return {};
   },

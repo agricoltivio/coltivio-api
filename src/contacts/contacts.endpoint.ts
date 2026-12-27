@@ -49,7 +49,7 @@ const createContactSchema = z.object({
   phone: z.string().optional(),
   email: z.string().optional(),
   preferredCommunication: preferredCommunicationSchema.optional(),
-  labels: z.array(z.string()).default([]),
+  labels: z.array(z.string()).max(50).default([]),
 });
 
 const updateContactSchema = createContactSchema.partial();

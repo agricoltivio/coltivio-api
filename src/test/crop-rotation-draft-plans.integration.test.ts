@@ -78,6 +78,56 @@ describe("Draft Crop Rotation Plans", () => {
     expect(plan.plots[0].rotations[0].recurrence).toBeNull();
   });
 
+  it("rejects foreign plots and crops when creating or updating a draft plan", async () => {
+    const { jwt } = await createUserWithFarm({}, `draft-local-${Date.now()}@test.ch`, {
+      withActiveMembership: true,
+    });
+    const { jwt: foreignJwt } = await createUserWithFarm({}, `draft-foreign-${Date.now()}@test.ch`, {
+      withActiveMembership: true,
+    });
+    const localPlot = await createPlot(jwt, { name: "Local plot" });
+    const localCrop = await createCrop(jwt, { name: "Local crop" });
+    const foreignPlot = await createPlot(foreignJwt, { name: "Foreign plot" });
+    const foreignCrop = await createCrop(foreignJwt, { name: "Foreign crop" });
+
+    const createRes = await request(
+      "POST",
+      "/v1/cropRotations/draftPlans",
+      {
+        name: "Invalid plan",
+        plots: [
+          {
+            plotId: foreignPlot.id,
+            rotations: [{ cropId: localCrop.id, fromDate: "2026-03-01", toDate: "2026-10-31" }],
+          },
+        ],
+      },
+      jwt
+    );
+    expect(createRes.status).toBe(400);
+
+    const plan = await createDraftPlan(jwt, "Local plan", [
+      {
+        plotId: localPlot.id,
+        rotations: [{ cropId: localCrop.id, fromDate: "2026-03-01", toDate: "2026-10-31" }],
+      },
+    ]);
+    const updateRes = await request(
+      "PATCH",
+      `/v1/cropRotations/draftPlans/byId/${plan.id}`,
+      {
+        plots: [
+          {
+            plotId: localPlot.id,
+            rotations: [{ cropId: foreignCrop.id, fromDate: "2026-03-01", toDate: "2026-10-31" }],
+          },
+        ],
+      },
+      jwt
+    );
+    expect(updateRes.status).toBe(400);
+  });
+
   it("creates a draft plan plot with a rotation with recurrence", async () => {
     const { jwt } = await createUserWithFarm({}, "test@test.com", { withActiveMembership: true });
     const plot = await createPlot(jwt);
@@ -324,5 +374,110 @@ describe("Draft Crop Rotation Plans", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: { count: number } };
     expect(body.data.count).toBe(0);
+  });
+});
+
+describe("Draft Crop Rotation Plans date order", () => {
+  beforeEach(cleanDb);
+
+  it("rejects creating a draft plan with a rotation that ends before it starts", async () => {
+    const { jwt } = await createUserWithFarm({}, "test@test.com", { withActiveMembership: true });
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "POST",
+      "/v1/cropRotations/draftPlans",
+      {
+        name: "Draft",
+        plots: [{ plotId: plot.id, rotations: [{ cropId: crop.id, fromDate: "2027-01-01", toDate: "2026-11-18" }] }],
+      },
+      jwt
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { code?: string };
+    expect(body.code).toBe("invalid_date_range");
+  });
+
+  it("rejects updating a draft plan with a recurrence that ends before the rotation ends", async () => {
+    const { jwt } = await createUserWithFarm({}, "test@test.com", { withActiveMembership: true });
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+    const plan = await createDraftPlan(jwt, "Draft");
+
+    const res = await request(
+      "PATCH",
+      `/v1/cropRotations/draftPlans/byId/${plan.id}`,
+      {
+        plots: [
+          {
+            plotId: plot.id,
+            rotations: [
+              {
+                cropId: crop.id,
+                fromDate: "2026-03-01",
+                toDate: "2026-10-31",
+                recurrenceInterval: 1,
+                recurrenceUntil: "2026-06-30",
+              },
+            ],
+          },
+        ],
+      },
+      jwt
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { code?: string };
+    expect(body.code).toBe("invalid_date_range");
+  });
+});
+
+describe("Draft Crop Rotation Plans recurrence overlap", () => {
+  beforeEach(cleanDb);
+
+  it("rejects a draft entry that lasts as long as its recurrence interval or longer", async () => {
+    const { jwt } = await createUserWithFarm({}, "test@test.com", { withActiveMembership: true });
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "POST",
+      "/v1/cropRotations/draftPlans",
+      {
+        name: "Draft",
+        plots: [
+          {
+            plotId: plot.id,
+            rotations: [{ cropId: crop.id, fromDate: "2025-01-01", toDate: "2026-06-30", recurrenceInterval: 1 }],
+          },
+        ],
+      },
+      jwt
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { code?: string };
+    expect(body.code).toBe("crop_rotation_recurrence_overlap");
+  });
+
+  it("accepts a draft entry longer than a year that repeats every two years", async () => {
+    const { jwt } = await createUserWithFarm({}, "test@test.com", { withActiveMembership: true });
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt);
+
+    const res = await request(
+      "POST",
+      "/v1/cropRotations/draftPlans",
+      {
+        name: "Draft",
+        plots: [
+          {
+            plotId: plot.id,
+            rotations: [{ cropId: crop.id, fromDate: "2025-03-01", toDate: "2026-08-31", recurrenceInterval: 2 }],
+          },
+        ],
+      },
+      jwt
+    );
+    expect(res.status).toBe(200);
   });
 });

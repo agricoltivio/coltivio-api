@@ -1,6 +1,7 @@
+import { z } from "zod";
 import { and, count, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { TFunction } from "i18next";
-import { expandRecurrence } from "../crop-rotations/crop-rotations";
+import { expandRecurrence, findActiveRotationOccurrence } from "../crop-rotations/crop-rotations";
 import { RlsDb } from "../db/db";
 import * as tables from "../db/schema";
 import { MultiPolygon } from "../geo/geojson";
@@ -41,7 +42,14 @@ export interface DashboardStats {
   };
 }
 
-export type FieldEventType = "harvest" | "fertilizerApplication" | "cropProtectionApplication" | "tillage";
+export const fieldEventTypeSchema = z.enum([
+  "harvest",
+  "fertilizerApplication",
+  "cropProtectionApplication",
+  "tillage",
+  "sowing",
+]);
+export type FieldEventType = z.infer<typeof fieldEventTypeSchema>;
 
 export interface FieldEvent {
   id: string;
@@ -91,6 +99,30 @@ export function computeActiveCropRotations(
   });
 }
 
+// Groups plots by the usage code of the crop rotation covering today. Plots without an active rotation or code count as "unknown".
+export function computePlotsByUsage(
+  plots: { id: string; size: number }[],
+  rotations: CropRotationWithCropAndRecurrence[]
+): { usage: string; count: number; totalAreaM2: number }[] {
+  const today = new Date();
+  const rotationsByPlotId = new Map<string, CropRotationWithCropAndRecurrence[]>();
+  for (const rotation of rotations) {
+    rotationsByPlotId.set(rotation.plotId, [...(rotationsByPlotId.get(rotation.plotId) ?? []), rotation]);
+  }
+  const byUsage = new Map<string, { count: number; totalAreaM2: number }>();
+  for (const plot of plots) {
+    // same choice of the current rotation as the plot endpoints
+    const activeRotation = findActiveRotationOccurrence(rotationsByPlotId.get(plot.id) ?? [], today);
+    const usageCode = activeRotation ? activeRotation.usage : null;
+    const usage = usageCode !== null ? String(usageCode) : "unknown";
+    const entry = byUsage.get(usage) ?? { count: 0, totalAreaM2: 0 };
+    entry.count++;
+    entry.totalAreaM2 += plot.size;
+    byUsage.set(usage, entry);
+  }
+  return Array.from(byUsage.entries()).map(([usage, entry]) => ({ usage, ...entry }));
+}
+
 // Keyed lookup for conservation method translations — "none" maps to null to signal omission
 const CONSERVATION_METHOD_LABELS: Record<
   (typeof tables.conservationMethod.enumValues)[number],
@@ -135,21 +167,21 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
           fertAppsByPlot,
           cropProtAppsByProduct,
           cropProtAppsByPlot,
-          plotsByUsage,
+          farmPlots,
           activeCropRotations,
         ] = await Promise.all([
           // Animals grouped by type
           tx
             .select({ type: tables.animals.type, count: count() })
             .from(tables.animals)
-            .where(eq(tables.animals.farmId, farmId))
+            .where(and(eq(tables.animals.farmId, farmId), eq(tables.animals.external, false)))
             .groupBy(tables.animals.type),
 
           // Animals grouped by sex
           tx
             .select({ sex: tables.animals.sex, count: count() })
             .from(tables.animals)
-            .where(eq(tables.animals.farmId, farmId))
+            .where(and(eq(tables.animals.farmId, farmId), eq(tables.animals.external, false)))
             .groupBy(tables.animals.sex),
 
           // Animals born this year
@@ -159,6 +191,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             .where(
               and(
                 eq(tables.animals.farmId, farmId),
+                eq(tables.animals.external, false),
                 gte(tables.animals.dateOfBirth, yearStart),
                 lte(tables.animals.dateOfBirth, yearEnd)
               )
@@ -171,6 +204,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             .where(
               and(
                 eq(tables.animals.farmId, farmId),
+                eq(tables.animals.external, false),
                 isNotNull(tables.animals.dateOfDeath),
                 gte(tables.animals.dateOfDeath, yearStart),
                 lte(tables.animals.dateOfDeath, yearEnd)
@@ -295,16 +329,11 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             )
             .groupBy(tables.plots.id, tables.plots.name),
 
-          // Plots grouped by usage with total area
+          // Plots, grouped by their derived usage code in memory
           tx
-            .select({
-              usage: tables.plots.usage,
-              count: count(),
-              totalAreaM2: sql<number>`COALESCE(SUM(${tables.plots.size}), 0)`,
-            })
+            .select({ id: tables.plots.id, size: tables.plots.size })
             .from(tables.plots)
-            .where(eq(tables.plots.farmId, farmId))
-            .groupBy(tables.plots.usage),
+            .where(eq(tables.plots.farmId, farmId)),
 
           // All rotations with recurrences — active ones are determined in-memory
           // via expandRecurrence, since recurrences cycle the original fromDate/toDate
@@ -323,8 +352,9 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
         const totalKilos = harvestsByCrop.reduce((sum, row) => sum + Number(row.totalKilos), 0);
         const totalFertCount = fertAppsByPlot.reduce((sum, row) => sum + row.count, 0);
         const totalCropProtCount = cropProtAppsByPlot.reduce((sum, row) => sum + row.count, 0);
-        const totalPlots = plotsByUsage.reduce((sum, row) => sum + row.count, 0);
-        const totalAreaM2 = plotsByUsage.reduce((sum, row) => sum + Number(row.totalAreaM2), 0);
+        const plotsByUsage = computePlotsByUsage(farmPlots, activeCropRotations);
+        const totalPlots = farmPlots.length;
+        const totalAreaM2 = farmPlots.reduce((sum, plot) => sum + plot.size, 0);
 
         return {
           animals: {
@@ -378,11 +408,7 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
           plots: {
             total: totalPlots,
             totalAreaM2,
-            byUsage: plotsByUsage.map((r) => ({
-              usage: r.usage != null ? String(r.usage) : "unknown",
-              count: r.count,
-              totalAreaM2: Number(r.totalAreaM2),
-            })),
+            byUsage: plotsByUsage,
           },
           cropRotations: {
             active: computeActiveCropRotations(activeCropRotations),
@@ -391,95 +417,128 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
       });
     },
 
-    async getFieldEvents(farmId: string, fromDate: Date, toDate: Date): Promise<FieldEvent[]> {
+    async getFieldEvents(farmId: string, fromDate: Date, toDate: Date, types: FieldEventType[]): Promise<FieldEvent[]> {
+      const includedTypes = new Set(types);
       // For the timestamp cropProtectionApplications.dateTime, extend toDate to end-of-day
       const toDateEndOfDay = new Date(toDate.getFullYear(), toDate.getMonth(), toDate.getDate(), 23, 59, 59);
       return rlsDb.rls(async (tx) => {
         // Fetch all event types in parallel with their plot geometry
-        const [harvests, fertilizerApplications, cropProtectionApplications, tillages] = await Promise.all([
-          tx
-            .select({
-              id: tables.harvests.id,
-              date: tables.harvests.date,
-              geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.harvests.geometry})::json`,
-              plotId: tables.plots.id,
-              plotName: tables.plots.name,
-              cropName: tables.crops.name,
-              conservationMethod: tables.harvests.conservationMethod,
-            })
-            .from(tables.harvests)
-            .innerJoin(tables.plots, eq(tables.harvests.plotId, tables.plots.id))
-            .innerJoin(tables.crops, eq(tables.harvests.cropId, tables.crops.id))
-            .where(
-              and(
-                eq(tables.harvests.farmId, farmId),
-                gte(tables.harvests.date, fromDate),
-                lte(tables.harvests.date, toDate)
-              )
-            ),
+        const [harvests, fertilizerApplications, cropProtectionApplications, tillages, sowings] = await Promise.all([
+          includedTypes.has("harvest")
+            ? tx
+                .select({
+                  id: tables.harvests.id,
+                  date: tables.harvests.date,
+                  geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.harvests.geometry})::json`,
+                  plotId: tables.plots.id,
+                  plotName: tables.plots.name,
+                  cropName: tables.crops.name,
+                  conservationMethod: tables.harvests.conservationMethod,
+                })
+                .from(tables.harvests)
+                .innerJoin(tables.plots, eq(tables.harvests.plotId, tables.plots.id))
+                .innerJoin(tables.crops, eq(tables.harvests.cropId, tables.crops.id))
+                .where(
+                  and(
+                    eq(tables.harvests.farmId, farmId),
+                    gte(tables.harvests.date, fromDate),
+                    lte(tables.harvests.date, toDate)
+                  )
+                )
+            : [],
 
-          tx
-            .select({
-              id: tables.fertilizerApplications.id,
-              date: tables.fertilizerApplications.date,
-              geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.fertilizerApplications.geometry})::json`,
-              plotId: tables.plots.id,
-              plotName: tables.plots.name,
-              fertilizerName: tables.fertilizers.name,
-            })
-            .from(tables.fertilizerApplications)
-            .innerJoin(tables.plots, eq(tables.fertilizerApplications.plotId, tables.plots.id))
-            .innerJoin(tables.fertilizers, eq(tables.fertilizerApplications.fertilizerId, tables.fertilizers.id))
-            .where(
-              and(
-                eq(tables.fertilizerApplications.farmId, farmId),
-                gte(tables.fertilizerApplications.date, fromDate),
-                lte(tables.fertilizerApplications.date, toDate)
-              )
-            ),
+          includedTypes.has("fertilizerApplication")
+            ? tx
+                .select({
+                  id: tables.fertilizerApplications.id,
+                  date: tables.fertilizerApplications.date,
+                  geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.fertilizerApplications.geometry})::json`,
+                  plotId: tables.plots.id,
+                  plotName: tables.plots.name,
+                  fertilizerName: tables.fertilizers.name,
+                })
+                .from(tables.fertilizerApplications)
+                .innerJoin(tables.plots, eq(tables.fertilizerApplications.plotId, tables.plots.id))
+                .innerJoin(tables.fertilizers, eq(tables.fertilizerApplications.fertilizerId, tables.fertilizers.id))
+                .where(
+                  and(
+                    eq(tables.fertilizerApplications.farmId, farmId),
+                    gte(tables.fertilizerApplications.date, fromDate),
+                    lte(tables.fertilizerApplications.date, toDate)
+                  )
+                )
+            : [],
 
-          tx
-            .select({
-              id: tables.cropProtectionApplications.id,
-              dateTime: tables.cropProtectionApplications.dateTime,
-              geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.cropProtectionApplications.geometry})::json`,
-              plotId: tables.plots.id,
-              plotName: tables.plots.name,
-              productName: tables.cropProtectionProducts.name,
-            })
-            .from(tables.cropProtectionApplications)
-            .innerJoin(tables.plots, eq(tables.cropProtectionApplications.plotId, tables.plots.id))
-            .innerJoin(
-              tables.cropProtectionProducts,
-              eq(tables.cropProtectionApplications.productId, tables.cropProtectionProducts.id)
-            )
-            .where(
-              and(
-                eq(tables.cropProtectionApplications.farmId, farmId),
-                gte(tables.cropProtectionApplications.dateTime, fromDate),
-                lte(tables.cropProtectionApplications.dateTime, toDateEndOfDay)
-              )
-            ),
+          includedTypes.has("cropProtectionApplication")
+            ? tx
+                .select({
+                  id: tables.cropProtectionApplications.id,
+                  dateTime: tables.cropProtectionApplications.dateTime,
+                  geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.cropProtectionApplications.geometry})::json`,
+                  plotId: tables.plots.id,
+                  plotName: tables.plots.name,
+                  productName: tables.cropProtectionProducts.name,
+                })
+                .from(tables.cropProtectionApplications)
+                .innerJoin(tables.plots, eq(tables.cropProtectionApplications.plotId, tables.plots.id))
+                .innerJoin(
+                  tables.cropProtectionProducts,
+                  eq(tables.cropProtectionApplications.productId, tables.cropProtectionProducts.id)
+                )
+                .where(
+                  and(
+                    eq(tables.cropProtectionApplications.farmId, farmId),
+                    gte(tables.cropProtectionApplications.dateTime, fromDate),
+                    lte(tables.cropProtectionApplications.dateTime, toDateEndOfDay)
+                  )
+                )
+            : [],
 
-          tx
-            .select({
-              id: tables.tillages.id,
-              date: tables.tillages.date,
-              geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.tillages.geometry})::json`,
-              plotId: tables.plots.id,
-              plotName: tables.plots.name,
-              action: tables.tillages.action,
-              customAction: tables.tillages.customAction,
-            })
-            .from(tables.tillages)
-            .innerJoin(tables.plots, eq(tables.tillages.plotId, tables.plots.id))
-            .where(
-              and(
-                eq(tables.tillages.farmId, farmId),
-                gte(tables.tillages.date, fromDate),
-                lte(tables.tillages.date, toDate)
-              )
-            ),
+          includedTypes.has("tillage")
+            ? tx
+                .select({
+                  id: tables.tillages.id,
+                  date: tables.tillages.date,
+                  geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.tillages.geometry})::json`,
+                  plotId: tables.plots.id,
+                  plotName: tables.plots.name,
+                  action: tables.tillages.action,
+                  customAction: tables.tillages.customAction,
+                })
+                .from(tables.tillages)
+                .innerJoin(tables.plots, eq(tables.tillages.plotId, tables.plots.id))
+                .where(
+                  and(
+                    eq(tables.tillages.farmId, farmId),
+                    gte(tables.tillages.date, fromDate),
+                    lte(tables.tillages.date, toDate)
+                  )
+                )
+            : [],
+
+          includedTypes.has("sowing")
+            ? tx
+                .select({
+                  id: tables.sowings.id,
+                  date: tables.sowings.date,
+                  geometry: sql<MultiPolygon>`ST_AsGeoJSON(${tables.sowings.geometry})::json`,
+                  plotId: tables.plots.id,
+                  plotName: tables.plots.name,
+                  cropName: tables.crops.name,
+                  seedName: tables.seeds.name,
+                })
+                .from(tables.sowings)
+                .innerJoin(tables.plots, eq(tables.sowings.plotId, tables.plots.id))
+                .innerJoin(tables.crops, eq(tables.sowings.cropId, tables.crops.id))
+                .leftJoin(tables.seeds, eq(tables.sowings.seedId, tables.seeds.id))
+                .where(
+                  and(
+                    eq(tables.sowings.farmId, farmId),
+                    gte(tables.sowings.date, fromDate),
+                    lte(tables.sowings.date, toDate)
+                  )
+                )
+            : [],
         ]);
 
         const events: FieldEvent[] = [
@@ -533,6 +592,18 @@ export function dashboardApi(rlsDb: RlsDb, t: TFunction) {
             type: "tillage" as const,
             // Use customAction when action === 'custom', otherwise look up the translation by literal key
             action: tl.action === "custom" && tl.customAction ? tl.customAction : TILLAGE_ACTION_LABELS[tl.action](t),
+          })),
+
+          ...sowings.map((sowing) => ({
+            id: sowing.id,
+            date: sowing.date.toISOString().slice(0, 10),
+            geometry: sowing.geometry,
+            plotId: sowing.plotId,
+            plotName: sowing.plotName,
+            type: "sowing" as const,
+            action: sowing.seedName
+              ? t("field_events.sowing_with_seed", { cropName: sowing.cropName, seedName: sowing.seedName })
+              : t("field_events.sowing", { cropName: sowing.cropName }),
           })),
         ];
 

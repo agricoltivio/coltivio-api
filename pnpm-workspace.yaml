@@ -21,3 +21,6 @@ allowBuilds:
   protobufjs: false
   ssh2: false
   unrs-resolver: false
+
+# Refuse to install on a Node or pnpm version outside `engines`.
+engineStrict: true

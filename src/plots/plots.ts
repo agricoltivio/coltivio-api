@@ -1,11 +1,19 @@
-import { and, eq, inArray, isNull, ne, SQL, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, ne, SQL, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import escapeRegExp from "lodash/escapeRegExp";
-import { CropRotation, expandRecurrence } from "../crop-rotations/crop-rotations";
+import {
+  checkRotationDateOrder,
+  CropRotation,
+  DateRangeWithRecurrence,
+  findActiveRotationOccurrence,
+  rangesOverlap,
+} from "../crop-rotations/crop-rotations";
 import { TFunction } from "i18next";
-import { RlsDb } from "../db/db";
+import { RlsDb, Transaction } from "../db/db";
+import { CodedError } from "../errors";
 import {
   cropProtectionApplications,
+  cropRotationYearlyRecurrences,
   cropRotations,
   farmIdColumnValue,
   fertilizerApplications,
@@ -23,7 +31,13 @@ import {
   isOverlayUsage,
   PlotOverlayInput,
 } from "./plot-overlays";
-import { createPlotsWithCrops, PlotWithCropInput } from "./create-plots-with-crops";
+import {
+  createPlotsWithCrops,
+  createRotationsForUsageCodes,
+  findExistingCropsForUsageCodes,
+  PlotWithCropInput,
+} from "./create-plots-with-crops";
+import { repairedMultiPolygon } from "./plot-geometry";
 import { isKnownUsageCode } from "../crops/codeToCropsMapper";
 
 export type SplitPlotInput = {
@@ -32,13 +46,32 @@ export type SplitPlotInput = {
   size: number;
 };
 
-export type PlotCreateInput = Omit<typeof plots.$inferInsert, "id" | "farmId" | "geometry" | "archivedAt"> & {
+export type PlotCreateInput = Omit<
+  typeof plots.$inferInsert,
+  "id" | "farmId" | "geometry" | "archivedAt" | "legacyUsage"
+> & {
   geometry: MultiPolygon;
+  // Not stored on the plot: creating a plot with a usage code gives it a current-year rotation with the crop for that
+  // code, the plot's usage code is then derived from that rotation. On update see updatePlot.
+  usage?: number;
+  // An explicit crop rotation for the new plot. Wins over `usage`.
+  cropRotation?: PlotCreateCropRotationInput;
 };
-export type PlotUpdateInput = Partial<Omit<PlotCreateInput, "archivedAt">> & { archived?: boolean };
-export type Plot = Omit<typeof plots.$inferSelect, "geometry"> & {
+export type PlotCreateCropRotationInput = {
+  cropId: string;
+  fromDate: Date;
+  toDate: Date;
+  // undefined: the crop's default usage code
+  usage?: number | null;
+  sowingDate?: Date;
+  recurrence?: { interval?: number; until?: Date };
+};
+export type PlotUpdateInput = Partial<Omit<PlotCreateInput, "archivedAt" | "cropRotation">> & { archived?: boolean };
+export type Plot = Omit<typeof plots.$inferSelect, "geometry" | "legacyUsage"> & {
   geometry: MultiPolygon;
   currentCropRotation: CropRotation | null;
+  // derived from the active crop rotation's usage code
+  usage: number | null;
 };
 export type ShapefileImportCompleteness = "full" | "partial" | "geometries_only";
 export type ShapefileImportPreviewRow = Omit<ShapefilePlotFields, "size" | "usedDefaults"> & {
@@ -68,44 +101,181 @@ export type ShapefileImportPreview = {
 // An import row conflicts with an existing plot if they share more than 1% of the smaller one. Borders
 // digitised slightly differently by two sources leave slivers along shared edges (up to a few hundred m² on
 // large plots), which are noise and not conflicts. The ratio needs no metric projection.
+// Both sides are repaired first: an existing plot stored invalid (or an invalid row sent to the commit) makes
+// ST_Intersection fail with a GEOS TopologyException, which would fail the whole import.
+// The bounding box check on the raw geometries skips the repair for plots far away from the import (the bounding
+// box of an invalid geometry is still well defined).
 function overlapsSignificantly(existingGeometry: SQL, importGeometry: SQL): SQL {
-  return sql`ST_Intersects(${existingGeometry}, ${importGeometry})
-    AND ST_Area(ST_Intersection(${existingGeometry}, ${importGeometry}))
-      > 0.01 * LEAST(ST_Area(${existingGeometry}), ST_Area(${importGeometry}))`;
+  const existing = repairedMultiPolygon(existingGeometry);
+  const imported = repairedMultiPolygon(importGeometry);
+  return sql`${existingGeometry} && ${importGeometry}
+    AND ST_Intersects(${existing}, ${imported})
+    AND ST_Area(ST_Intersection(${existing}, ${imported}))
+      > 0.01 * LEAST(ST_Area(${existing}), ST_Area(${imported}))`;
+}
+
+// Area in m² of the given geometry, in the Swiss projection like everywhere else
+function areaSquareMeters(geometry: SQL): SQL<number> {
+  return sql<number>`ST_Area(ST_Transform(${geometry}, 2056))`;
+}
+
+// Gaps between merged plots narrower than twice this are closed. Digitising gaps between neighbouring plots are
+// centimetres; real features (ditches, paths, streams) are wider and must stay.
+const MERGE_GAP_TOLERANCE_METERS = 0.25;
+
+// Share of a plot a parcel has to cover to give the plot its number when syncing parcel numbers from geo.admin
+const MIN_PARCEL_SHARE = 0.1;
+
+// Cuts the given (already repaired) geometry out of all other active plots it overlaps. The overlapping plots
+// are repaired first, so a plot that was stored invalid does not block saving new ones.
+// Plots that only share a border are left alone: cutting changes nothing there, but the repair would rewrite
+// them (e.g. join the parts of an old merged plot) and replace their size.
+async function cutOutOfOverlappingPlots(tx: Transaction, plotId: string, geometry: string) {
+  const repairedPlotGeometry = repairedMultiPolygon(sql`${plots.geometry}`);
+  const remainingGeometry = sql`ST_Difference(${repairedPlotGeometry}, ${geometry})`;
+  await tx
+    .update(plots)
+    .set({
+      geometry: repairedMultiPolygon(remainingGeometry),
+      size: areaSquareMeters(remainingGeometry),
+    })
+    .where(
+      and(
+        ne(plots.id, plotId),
+        isNull(plots.archivedAt),
+        sql`ST_Intersects(${plots.geometry}, ${geometry})`,
+        sql`NOT ST_Touches(${repairedPlotGeometry}, ${geometry})`
+      )
+    );
+}
+
+// Copies the crop rotation covering today of a plot to other plots (split, merge), so they keep growing the same crop
+// and keep its usage code. The copy starts at the current occurrence and keeps the recurrence. Returns false if the
+// plot has no rotation covering today.
+async function copyActiveRotation(tx: Transaction, fromPlotId: string, toPlotIds: string[]): Promise<boolean> {
+  const today = new Date();
+  const rotations = await tx.query.cropRotations.findMany({
+    where: { plotId: fromPlotId },
+    with: { recurrence: true, crop: { with: { family: true } } },
+  });
+  const activeOccurrence = findActiveRotationOccurrence(rotations, today);
+  if (!activeOccurrence) return false;
+  for (const toPlotId of toPlotIds) {
+    const [copiedRotation] = await tx
+      .insert(cropRotations)
+      .values({
+        ...farmIdColumnValue,
+        plotId: toPlotId,
+        cropId: activeOccurrence.cropId,
+        sowingDate: activeOccurrence.sowingDate,
+        fromDate: activeOccurrence.fromDate,
+        toDate: activeOccurrence.toDate,
+        usage: activeOccurrence.usage,
+      })
+      .returning({ id: cropRotations.id });
+    if (activeOccurrence.recurrence) {
+      await tx.insert(cropRotationYearlyRecurrences).values({
+        ...farmIdColumnValue,
+        cropRotationId: copiedRotation.id,
+        interval: activeOccurrence.recurrence.interval,
+        until: activeOccurrence.recurrence.until,
+      });
+    }
+  }
+  return true;
+}
+
+// The date range of a rotation created together with a plot, as the rotation checks take it
+function explicitRotationRange(rotation: PlotCreateCropRotationInput): DateRangeWithRecurrence {
+  return {
+    fromDate: rotation.fromDate,
+    toDate: rotation.toDate,
+    recurrence: rotation.recurrence
+      ? { interval: rotation.recurrence.interval ?? 1, until: rotation.recurrence.until ?? null }
+      : null,
+  };
 }
 
 export function plotsApi(rlsDb: RlsDb, t: TFunction) {
   return {
-    async createPlot(plotInput: PlotCreateInput): Promise<Plot> {
-      const [plotId] = await this.createPlots([plotInput]);
+    // The farm's existing crop for a usage code (e.g. of a parcel from the registry), to preselect it when a plot is
+    // created. Same lookup as for plots created with a usage code, but nothing is created: null without a match.
+    async findCropIdForUsageCode(farmId: string, usage: number): Promise<string | null> {
+      // a code outside the federal list would map to the farm's "unknown" crop: no suggestion for it
+      if (!isKnownUsageCode(usage)) return null;
+      return rlsDb.rls(async (tx) => {
+        const { cropByCode } = await findExistingCropsForUsageCodes(tx, farmId, t, [usage]);
+        return cropByCode.get(usage)?.id ?? null;
+      });
+    },
+
+    async createPlot(farmId: string, plotInput: PlotCreateInput): Promise<Plot> {
+      const [plotId] = await this.createPlots(farmId, [plotInput]);
       const plot = await this.getPlotById(plotId);
       return plot!;
     },
 
     // Creates all plots in a single transaction. Each new plot is cut out of the existing plots it overlaps.
-    async createPlots(plotInputs: PlotCreateInput[]): Promise<string[]> {
+    // A usage code (e.g. from the parcel registry) gives the plot a current-year rotation with the crop for that code.
+    async createPlots(farmId: string, plotInputs: PlotCreateInput[]): Promise<string[]> {
+      // needs no database: fails before anything is written
+      for (const { cropRotation } of plotInputs) {
+        if (cropRotation) checkRotationDateOrder(explicitRotationRange(cropRotation));
+      }
       return rlsDb.rls(async (tx) => {
         const createdPlotIds: string[] = [];
-        for (const plotInput of plotInputs) {
+        const usageCodeEntries: { plotId: string; usage: number }[] = [];
+        const explicitRotations: { plotId: string; rotation: PlotCreateCropRotationInput }[] = [];
+        for (const { usage, cropRotation, ...plotInput } of plotInputs) {
           const [plot] = await tx
             .insert(plots)
             .values({
               ...plotInput,
               ...farmIdColumnValue,
-              geometry: sql<MultiPolygon>`ST_GeomFromGeoJSON(${JSON.stringify(plotInput.geometry)})`,
+              geometry: repairedMultiPolygon(sql`ST_GeomFromGeoJSON(${JSON.stringify(plotInput.geometry)})`),
             })
-            .returning({ id: plots.id, geom: plots.geometry });
+            .returning({ id: plots.id, geom: plots.geometry, isEmpty: sql<boolean>`ST_IsEmpty(${plots.geometry})` });
+          if (plot.isEmpty) {
+            throw new CodedError("invalid_geometry", "Plot geometry has no area");
+          }
 
-          await tx
-            .update(plots)
-            .set({
-              geometry: sql<MultiPolygon>`ST_ForcePolygonCCW(ST_Multi(ST_Difference(${plots.geometry}, ${plot.geom})))`,
-              size: sql<number>`ST_Area(ST_Transform(ST_Difference(${plots.geometry}, ${plot.geom}),2056))`,
-            })
-            .where(
-              and(ne(plots.id, plot.id), isNull(plots.archivedAt), sql`ST_Intersects(${plots.geometry}, ${plot.geom})`)
-            );
+          await cutOutOfOverlappingPlots(tx, plot.id, plot.geom);
           createdPlotIds.push(plot.id);
+          if (cropRotation) explicitRotations.push({ plotId: plot.id, rotation: cropRotation });
+          else if (usage !== undefined) usageCodeEntries.push({ plotId: plot.id, usage });
+        }
+        await createRotationsForUsageCodes(tx, farmId, t, usageCodeEntries);
+
+        // Explicit rotations: the plot is new, so there is nothing to overlap with, only the date order to check
+        for (const { plotId, rotation } of explicitRotations) {
+          const { recurrence } = explicitRotationRange(rotation);
+          // through RLS: a crop of another farm is not found
+          const crop = await tx.query.crops.findFirst({
+            where: { id: rotation.cropId },
+            columns: { id: true, usage: true },
+          });
+          if (!crop) {
+            throw new CodedError("crop_not_found", "Crop not found");
+          }
+          const [createdRotation] = await tx
+            .insert(cropRotations)
+            .values({
+              plotId,
+              cropId: rotation.cropId,
+              fromDate: rotation.fromDate,
+              toDate: rotation.toDate,
+              sowingDate: rotation.sowingDate,
+              usage: rotation.usage !== undefined ? rotation.usage : crop.usage,
+              ...farmIdColumnValue,
+            })
+            .returning({ id: cropRotations.id });
+          if (recurrence) {
+            await tx.insert(cropRotationYearlyRecurrences).values({
+              cropRotationId: createdRotation.id,
+              ...farmIdColumnValue,
+              ...recurrence,
+            });
+          }
         }
         return createdPlotIds;
       });
@@ -326,15 +496,12 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
           },
         });
         if (plot) {
-          const { cropRotations, ...rest } = plot;
-          const [currentRotation] = cropRotations;
+          const { cropRotations, legacyUsage: _legacyUsage, ...rest } = plot;
+          const currentCropRotation = findActiveRotationOccurrence(cropRotations, today);
           return {
             ...rest,
-            currentCropRotation: currentRotation
-              ? (expandRecurrence(currentRotation, today, today).find(
-                  (rotation) => rotation.fromDate <= today && rotation.toDate >= today
-                ) ?? null)
-              : null,
+            currentCropRotation,
+            usage: currentCropRotation ? currentCropRotation.usage : null,
           };
         }
       });
@@ -345,7 +512,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
         const today = new Date();
         const plots = await tx.query.plots.findMany({
           where: includeArchived ? { farmId } : { farmId, archivedAt: { isNull: true } },
-          orderBy: (plots, { asc }) => [asc(plots.name), asc(plots.localId), asc(plots.usage)],
+          orderBy: (plots, { asc }) => [asc(plots.name), asc(plots.localId)],
           with: {
             cropRotations: {
               orderBy: { fromDate: "desc" },
@@ -370,46 +537,85 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
             geometry: (t) => sql<MultiPolygon>`ST_AsGeoJSON(${t.geometry})::json`.as("geometry"),
           },
         });
-        return plots.map(({ cropRotations, ...plot }) => ({
-          ...plot,
-          currentCropRotation: cropRotations[0]
-            ? (expandRecurrence(cropRotations[0], today, today).find(
-                (rotation) => rotation.fromDate <= today && rotation.toDate >= today
-              ) ?? null)
-            : null,
-        }));
+        return plots.map(({ cropRotations, legacyUsage: _legacyUsage, ...plot }) => {
+          const currentCropRotation = findActiveRotationOccurrence(cropRotations, today);
+          return {
+            ...plot,
+            currentCropRotation,
+            usage: currentCropRotation ? currentCropRotation.usage : null,
+          };
+        });
       });
     },
 
     async updatePlot(id: string, data: PlotUpdateInput): Promise<Plot> {
-      const { archived, ...plotData } = data;
+      const { archived, usage, geometry, ...plotData } = data;
       const result = await rlsDb.rls(async (tx) => {
-        const [plot] = await tx
-          .update(plots)
-          .set({
-            ...plotData,
-            ...(archived !== undefined ? { archivedAt: archived ? new Date() : null } : {}),
-            geometry: data.geometry
-              ? sql<MultiPolygon>`ST_GeomFromGeoJSON(${JSON.stringify(data.geometry)})`
-              : undefined,
-          })
-          .where(eq(plots.id, id))
-          .returning();
+        const plotValues = {
+          ...plotData,
+          ...(archived !== undefined ? { archivedAt: archived ? new Date() : null } : {}),
+          ...(geometry ? { geometry: repairedMultiPolygon(sql`ST_GeomFromGeoJSON(${JSON.stringify(geometry)})`) } : {}),
+        };
+        const plotColumns = {
+          id: plots.id,
+          geometry: plots.geometry,
+          archivedAt: plots.archivedAt,
+          farmId: plots.farmId,
+          isEmpty: sql<boolean>`ST_IsEmpty(${plots.geometry})`,
+        };
+        // an update with only a usage code (older app versions) has no plot column to set. Input fields that aren't
+        // plot columns (plotId, additionalUsages) are dropped by drizzle and don't count.
+        const plotColumnNames = Object.keys(getTableColumns(plots));
+        const hasPlotValues = Object.entries(plotValues).some(
+          ([key, value]) => value !== undefined && plotColumnNames.includes(key)
+        );
+        const [plot] = hasPlotValues
+          ? await tx.update(plots).set(plotValues).where(eq(plots.id, id)).returning(plotColumns)
+          : await tx.select(plotColumns).from(plots).where(eq(plots.id, id));
+        if (!plot) throw createHttpError(404, "Plot not found");
 
-        if (data.geometry) {
-          await tx
-            .update(plots)
-            .set({
-              geometry: sql<MultiPolygon>`ST_ForcePolygonCCW(ST_Multi(ST_Difference(${plots.geometry}, ${plot.geometry})))`,
-              size: sql<number>`ST_Area(ST_Transform(ST_Difference(${plots.geometry}, ${plot.geometry}),2056))`,
-            })
-            .where(
-              and(
-                ne(plots.id, plot.id),
-                isNull(plots.archivedAt),
-                sql`ST_Intersects(${plots.geometry}, ${plot.geometry})`
+        // Older app versions still edit the usage code on the plot. It lives on the crop rotations now: it goes onto
+        // the rotation covering today, or without one into a new current-year rotation like on plot create (only if
+        // that doesn't overlap a rotation of the plot, otherwise the code is dropped as before).
+        if (usage !== undefined) {
+          const today = new Date();
+          const plotRotations = await tx.query.cropRotations.findMany({
+            where: { plotId: id },
+            with: { recurrence: true, crop: { with: { family: true } } },
+          });
+          const activeOccurrence = findActiveRotationOccurrence(plotRotations, today);
+          if (activeOccurrence) {
+            if (activeOccurrence.usage !== usage) {
+              await tx.update(cropRotations).set({ usage }).where(eq(cropRotations.id, activeOccurrence.id));
+            }
+          } else {
+            const currentYear = today.getFullYear();
+            // same range as createRotationsForUsageCodes creates
+            const currentYearRange = {
+              fromDate: new Date(Date.UTC(currentYear, 0, 1)),
+              toDate: new Date(Date.UTC(currentYear, 11, 31)),
+              recurrence: { interval: 1, until: null },
+            };
+            const overlapsExisting = plotRotations.some((rotation) =>
+              rangesOverlap(
+                { fromDate: rotation.fromDate, toDate: rotation.toDate, recurrence: rotation.recurrence },
+                currentYearRange
               )
             );
+            if (!overlapsExisting) {
+              await createRotationsForUsageCodes(tx, plot.farmId, t, [{ plotId: id, usage }]);
+            }
+          }
+        }
+
+        if (data.geometry) {
+          if (plot.isEmpty) {
+            throw new CodedError("invalid_geometry", "Plot geometry has no area");
+          }
+          // Archived plots may overlap active ones, so they don't cut anything
+          if (!plot.archivedAt) {
+            await cutOutOfOverlappingPlots(tx, plot.id, plot.geometry);
+          }
         }
         return plot;
       });
@@ -427,7 +633,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
       plotId: string,
       subPlots: SplitPlotInput[],
       options:
-        | { strategy: "keep_reference"; originalPlotName?: string }
+        | { strategy: "keep_reference"; originalPlotName?: string; archiveReference?: boolean }
         | { strategy: "delete_and_migrate"; migrateToIndex: number }
     ): Promise<Plot[]> {
       const createdIds = await rlsDb.rls(async (tx) => {
@@ -440,20 +646,31 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
 
         // Create sub-plots
         for (const subPlot of subPlots) {
+          const geometry = repairedMultiPolygon(sql`ST_GeomFromGeoJSON(${JSON.stringify(subPlot.geometry)})`);
           const [created] = await tx
             .insert(plots)
             .values({
               ...farmIdColumnValue,
               name: subPlot.name,
               size: subPlot.size,
-              usage: originalPlot.usage,
               cuttingDate: originalPlot.cuttingDate,
               localId: originalPlot.localId,
-              geometry: sql<MultiPolygon>`ST_GeomFromGeoJSON(${JSON.stringify(subPlot.geometry)})`,
+              geometry,
             })
-            .returning({ id: plots.id });
+            .returning({ id: plots.id, isEmpty: sql<boolean>`ST_IsEmpty(${plots.geometry})` });
+          if (created.isEmpty) {
+            throw new CodedError("invalid_geometry", "Sub-plot geometry has no area");
+          }
           ids.push(created.id);
         }
+
+        // The sub-plots keep growing what the original plot grows (and so keep its usage code).
+        // With delete_and_migrate the target sub-plot receives the original rotations instead.
+        await copyActiveRotation(
+          tx,
+          plotId,
+          options.strategy === "delete_and_migrate" ? ids.filter((_, index) => index !== options.migrateToIndex) : ids
+        );
 
         if (options.strategy === "keep_reference") {
           // Original plot is kept as a reference only (for field calendar etc.) with no area.
@@ -464,6 +681,7 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
               geometry: sql<MultiPolygon>`ST_GeomFromGeoJSON(${JSON.stringify({ type: "MultiPolygon", coordinates: [] })})`,
               size: 0,
               ...(options.originalPlotName ? { name: options.originalPlotName } : {}),
+              ...(options.archiveReference ? { archivedAt: new Date() } : {}),
             })
             .where(eq(plots.id, plotId));
         } else {
@@ -498,21 +716,30 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
     },
 
     async mergePlots(
+      farmId: string,
       plotIds: string[],
       plotData: {
         name: string;
         localId?: string;
+        // plot whose active crop rotation the merged plot takes over, defaults to the first plot
+        primaryPlotId?: string;
+        // only used if the primary plot has no active rotation: gives the merged plot a rotation for that code
         usage?: number;
         additionalUsages?: string;
         cuttingDate?: Date | null;
         additionalNotes?: string;
       },
-      options: { strategy: "keep_reference" } | { strategy: "delete_and_migrate" }
+      options: { strategy: "keep_reference"; archiveReference?: boolean } | { strategy: "delete_and_migrate" }
     ): Promise<Plot> {
       const newPlotId = await rlsDb.rls(async (tx) => {
-        // Collect source plot geometries into a single MultiPolygon (preserving individual polygon boundaries for future splitting)
-        const collectedGeometry = sql<MultiPolygon>`(SELECT ST_CollectionExtract(ST_Collect(${plots.geometry}), 3) FROM ${plots} WHERE ${inArray(plots.id, plotIds)})`;
-        const collectedSize = sql<number>`(SELECT ST_Area(ST_Transform(ST_Collect(${plots.geometry}), 2056)) FROM ${plots} WHERE ${inArray(plots.id, plotIds)})`;
+        // Union of the source plots: adjacent plots become one polygon, plots that don't touch stay separate parts.
+        // Collecting them instead would keep the shared edges, which makes the MultiPolygon invalid.
+        // Neighbouring plots rarely share the exact same border, so the union keeps thin slivers (holes or notches)
+        // where they don't quite touch. Growing the union and shrinking it back (in metres) closes those gaps.
+        // Mitre joins keep the corners sharp; round joins would turn every inner corner into an arc of extra vertices
+        // that also reaches into neighbouring plots.
+        const unionGeometry = sql`(SELECT ST_Transform(ST_Buffer(ST_Buffer(ST_Transform(ST_Union(${repairedMultiPolygon(sql`${plots.geometry}`)}), 2056), ${MERGE_GAP_TOLERANCE_METERS}, 'join=mitre'), ${-MERGE_GAP_TOLERANCE_METERS}, 'join=mitre'), 4326) FROM ${plots} WHERE ${inArray(plots.id, plotIds)})`;
+        const collectedGeometry = repairedMultiPolygon(unionGeometry);
 
         const [newPlot] = await tx
           .insert(plots)
@@ -520,12 +747,23 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
             ...farmIdColumnValue,
             name: plotData.name,
             localId: plotData.localId,
-            usage: plotData.usage,
             cuttingDate: plotData.cuttingDate,
-            size: collectedSize,
+            size: areaSquareMeters(collectedGeometry),
             geometry: collectedGeometry,
           })
-          .returning({ id: plots.id });
+          .returning({ id: plots.id, geometry: plots.geometry, isEmpty: sql<boolean>`ST_IsEmpty(${plots.geometry})` });
+        if (newPlot.isEmpty) {
+          throw new CodedError("invalid_geometry", "Merged plot geometry has no area");
+        }
+
+        // The merged plot keeps growing what the primary plot grows (and so keeps its usage code). Older app versions
+        // send the primary plot's usage code instead, used when the primary plot has no active rotation.
+        const primaryPlotId =
+          plotData.primaryPlotId && plotIds.includes(plotData.primaryPlotId) ? plotData.primaryPlotId : plotIds[0];
+        const copied = await copyActiveRotation(tx, primaryPlotId, [newPlot.id]);
+        if (!copied && plotData.usage !== undefined) {
+          await createRotationsForUsageCodes(tx, farmId, t, [{ plotId: newPlot.id, usage: plotData.usage }]);
+        }
 
         if (options.strategy === "delete_and_migrate") {
           // Migrate relation tables (excluding cropRotations) from source plots to new plot
@@ -546,9 +784,14 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
                 coordinates: [],
               })})`,
               size: 0,
+              ...(options.archiveReference ? { archivedAt: new Date() } : {}),
             })
             .where(inArray(plots.id, plotIds));
         }
+
+        // Closing the gaps can grow the merged plot slightly into neighbouring plots; the source plots are
+        // already empty or deleted at this point, so only other plots are cut
+        await cutOutOfOverlappingPlots(tx, newPlot.id, newPlot.geometry);
 
         return newPlot.id;
       });
@@ -557,8 +800,9 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
       return plot!;
     },
 
+    // The geo.admin requests run between two transactions, so no connection is held while they're waiting
     async syncMissingLocalIds(): Promise<void> {
-      return rlsDb.rls(async (tx) => {
+      const plotGroups = await rlsDb.rls(async (tx) => {
         const clusters = await tx.$with("clusters").as(
           tx
             .select({
@@ -587,37 +831,63 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
         ST_XMax(${envelopes.box})::TEXT || ',' ||
         ST_YMax(${envelopes.box})::TEXT
         `;
-        const plotGroups = await tx
+        return tx
           .with(clusters, envelopes)
           .select({ farmId: envelopes.farmId, envelope: selectEsriEnvelope })
           .from(envelopes);
+      });
+      if (plotGroups.length === 0) return;
 
-        const geoAdminParcels = await getParcelsForEnvelopes(plotGroups.map((group) => group.envelope));
+      const geoAdminParcels = await getParcelsForEnvelopes(plotGroups.map((group) => group.envelope));
+      // Only real-estate parcels: building rights (SelbstRecht.Baurecht) lie on top of them with their own number
+      const realEstateParcels = geoAdminParcels
+        .filter((parcel) => parcel.properties.realestate_type === "Liegenschaft" && parcel.properties.number)
+        .map((parcel) => ({ number: parcel.properties.number, geometry: parcel.geometry }));
+      if (realEstateParcels.length === 0) return;
 
-        const candidates = await tx.query.plots.findMany({
-          where: { localId: { isNull: true } },
-        });
-        const plotIds = candidates.map((candidate) => candidate.id);
-        // Only generated names give way to the parcel number: "3" from farm creation, "Schlag 3" from a file
-        // import. Names the farmer chose (e.g. from the Acorda export) are kept.
-        const defaultNamePattern = `^(${escapeRegExp(t("plots.plot"))} )?[0-9]+$`;
+      // Only generated names give way to the parcel number: "3" from farm creation, "Schlag 3" from a file
+      // import. Names the farmer chose (e.g. from the Acorda export) are kept.
+      const defaultNamePattern = `^(${escapeRegExp(t("plots.plot"))} )?[0-9]+$`;
 
-        for (const parcel of geoAdminParcels) {
-          if (parcel.properties.number) {
-            await tx
-              .update(plots)
-              .set({
-                localId: parcel.properties.number,
-                name: sql`CASE WHEN ${plots.name} ~ ${defaultNamePattern} THEN ${parcel.properties.number} ELSE ${plots.name} END`,
-              })
-              .where(
-                and(
-                  inArray(plots.id, plotIds),
-                  sql`ST_Within(${plots.geometry}, ST_Buffer(ST_MakeValid(ST_GeomFromGeoJSON(${JSON.stringify(parcel.geometry)})), 0.0001))`
-                )
-              );
-          }
-        }
+      await rlsDb.rls(async (tx) => {
+        // Each plot gets the number of the parcel it overlaps most. Fields often span several parcels, so
+        // requiring the plot to lie inside one parcel would leave many of them without a number. A parcel
+        // has to cover at least MIN_PARCEL_SHARE of the plot, so a neighbour touched by a digitizing offset
+        // doesn't give its number when the plot's own parcel is missing from the results. Hand-drawn plots
+        // can be self-intersecting, ST_MakeValid keeps them from failing the whole update.
+        await tx.execute(sql`
+          WITH parcels AS (
+            SELECT
+              parcel ->> 'number' AS number,
+              ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(parcel ->> 'geometry'), 4326)) AS geometry
+            FROM json_array_elements(${JSON.stringify(realEstateParcels)}::json) AS parcel
+          ),
+          missing_plots AS (
+            SELECT ${plots.id} AS plot_id, ST_MakeValid(${plots.geometry}) AS geometry
+            FROM ${plots}
+            WHERE ${plots.localId} IS NULL
+          ),
+          parcel_overlaps AS (
+            SELECT
+              missing_plots.plot_id,
+              parcels.number,
+              ST_Area(ST_Intersection(parcels.geometry, missing_plots.geometry)) AS overlap_area,
+              ST_Area(missing_plots.geometry) AS plot_area
+            FROM missing_plots
+            JOIN parcels ON ST_Intersects(parcels.geometry, missing_plots.geometry)
+          ),
+          best_parcels AS (
+            SELECT DISTINCT ON (plot_id) plot_id, number
+            FROM parcel_overlaps
+            WHERE plot_area > 0 AND overlap_area / plot_area >= ${MIN_PARCEL_SHARE}
+            ORDER BY plot_id, overlap_area DESC
+          )
+          UPDATE ${plots}
+          SET local_id = best_parcels.number,
+              name = CASE WHEN ${plots.name} ~ ${defaultNamePattern} THEN best_parcels.number ELSE ${plots.name} END
+          FROM best_parcels
+          WHERE ${plots.id} = best_parcels.plot_id
+        `);
       });
     },
   };

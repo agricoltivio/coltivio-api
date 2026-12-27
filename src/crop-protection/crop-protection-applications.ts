@@ -53,7 +53,7 @@ export type CropProtectionApplicationUpdateInput = Partial<
 export type CropProtectionApplication = typeof cropProtectionApplications.$inferSelect & {
   geometry: MultiPolygon;
   product: CropProtectionProduct;
-  plot: Omit<Plot, "currentCropRotation" | "geometry">;
+  plot: Omit<Plot, "currentCropRotation" | "geometry" | "usage">;
 };
 
 interface AppliedCropProtection {

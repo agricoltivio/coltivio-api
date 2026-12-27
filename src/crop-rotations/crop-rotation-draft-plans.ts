@@ -7,7 +7,12 @@ import {
   cropRotationDraftPlans,
   farmIdColumnValue,
 } from "../db/schema";
-import { CropRotationsPlanInput, CropRotationWithRecurrenceResult } from "./crop-rotations";
+import {
+  checkRotationDateOrder,
+  cropDefaultUsageCodes,
+  CropRotationsPlanInput,
+  CropRotationWithRecurrenceResult,
+} from "./crop-rotations";
 
 export type DraftPlan = typeof cropRotationDraftPlans.$inferSelect;
 
@@ -30,12 +35,30 @@ type RotationInput = {
   toDate: Date;
   recurrenceInterval?: number;
   recurrenceUntil?: Date;
+  usage?: number | null;
 };
 
 type PlotInput = {
   plotId: string;
   rotations: RotationInput[];
 };
+
+// Draft entries keep the dates like real rotations, so applying the plan can't fail on them later
+function checkDraftPlanDateOrder(plots: PlotInput[]): void {
+  for (const plot of plots) {
+    for (const rotation of plot.rotations) {
+      checkRotationDateOrder({
+        fromDate: rotation.fromDate,
+        toDate: rotation.toDate,
+        // Recurring only with an interval, like mapEntryToRotation (an end alone is ignored when applying)
+        recurrence:
+          rotation.recurrenceInterval != null
+            ? { interval: rotation.recurrenceInterval, until: rotation.recurrenceUntil ?? null }
+            : null,
+      });
+    }
+  }
+}
 
 function mapEntryToRotation(entry: DraftPlanEntry): CropRotationWithRecurrenceResult {
   return {
@@ -46,6 +69,7 @@ function mapEntryToRotation(entry: DraftPlanEntry): CropRotationWithRecurrenceRe
     sowingDate: entry.sowingDate,
     fromDate: entry.fromDate,
     toDate: entry.toDate,
+    usage: entry.usage,
     crop: entry.crop,
     recurrence:
       entry.recurrenceInterval != null
@@ -61,6 +85,7 @@ function mapEntryToRotation(entry: DraftPlanEntry): CropRotationWithRecurrenceRe
 export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
   return {
     async createDraftPlan(name: string, plots: PlotInput[]): Promise<DraftPlanWithPlots> {
+      checkDraftPlanDateOrder(plots);
       return rlsDb.rls(async (tx) => {
         const [plan] = await tx
           .insert(cropRotationDraftPlans)
@@ -74,6 +99,10 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
             .returning();
 
           if (plotInput.rotations.length > 0) {
+            const defaultUsageCodes = await cropDefaultUsageCodes(
+              tx,
+              plotInput.rotations.map((r) => r.cropId)
+            );
             await tx.insert(cropRotationDraftPlanEntries).values(
               plotInput.rotations.map((r) => ({
                 ...farmIdColumnValue,
@@ -84,6 +113,7 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
                 toDate: r.toDate,
                 recurrenceInterval: r.recurrenceInterval ?? null,
                 recurrenceUntil: r.recurrenceUntil ?? null,
+                usage: r.usage !== undefined ? r.usage : (defaultUsageCodes.get(r.cropId) ?? null),
               }))
             );
           }
@@ -118,6 +148,7 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
     },
 
     async updateDraftPlan(id: string, data: { name?: string; plots?: PlotInput[] }): Promise<DraftPlanWithPlots> {
+      if (data.plots) checkDraftPlanDateOrder(data.plots);
       return rlsDb.rls(async (tx) => {
         if (data.name !== undefined) {
           await tx.update(cropRotationDraftPlans).set({ name: data.name }).where(eq(cropRotationDraftPlans.id, id));
@@ -134,6 +165,10 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
               .returning();
 
             if (plotInput.rotations.length > 0) {
+              const defaultUsageCodes = await cropDefaultUsageCodes(
+                tx,
+                plotInput.rotations.map((r) => r.cropId)
+              );
               await tx.insert(cropRotationDraftPlanEntries).values(
                 plotInput.rotations.map((r) => ({
                   ...farmIdColumnValue,
@@ -144,6 +179,7 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
                   toDate: r.toDate,
                   recurrenceInterval: r.recurrenceInterval ?? null,
                   recurrenceUntil: r.recurrenceUntil ?? null,
+                  usage: r.usage !== undefined ? r.usage : (defaultUsageCodes.get(r.cropId) ?? null),
                 }))
               );
             }
@@ -177,6 +213,8 @@ export function cropRotationDraftPlansApi(rlsDb: RlsDb) {
             sowingDate: r.sowingDate ?? undefined,
             fromDate: r.fromDate,
             toDate: r.toDate,
+            // null stays null: applying must not turn a cleared code into the crop's default
+            usage: r.usage,
             recurrence:
               r.recurrence != null
                 ? { interval: r.recurrence.interval, until: r.recurrence.until ?? undefined }

@@ -1,10 +1,12 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { wikiStorage } from "../supabase/supabase";
 import { RlsDb } from "../db/db";
 import {
   wikiCategories,
   wikiCategoryTranslations,
   wikiChangeRequests,
   wikiEntries,
+  wikiEntryAttachments,
   wikiEntryImages,
   wikiEntryTags,
   wikiEntryTranslations,
@@ -13,9 +15,16 @@ import {
 import {
   WikiCategoryWithTranslations,
   WikiChangeRequestWithRelations,
+  WikiEntryAttachment,
   WikiEntryWithRelations,
   WikiLocale,
+  withAttachmentUrls,
 } from "./wiki";
+
+// A pending attachment of a public entry, with the entry's titles for the moderation list
+export type WikiPendingAttachment = WikiEntryAttachment & {
+  entry: { id: string; translations: { locale: WikiLocale; title: string }[] };
+};
 
 // Extended type returned by review queue.
 // For change_request: entry is the public entry being modified (for diff view).
@@ -32,6 +41,8 @@ const reviewQueueWith = {
       category: { with: { translations: true } },
       translations: true,
       images: true,
+      // Read as admin: a new_entry's source entry is private, its attachments are reviewed with it
+      attachments: { orderBy: { createdAt: "asc" } },
       tags: { with: { tag: true } },
     },
   },
@@ -94,7 +105,7 @@ export function wikiModerationApi(db: RlsDb) {
       });
       return results.map((cr) => ({
         ...cr,
-        entry: cr.entry ? { ...cr.entry, activeChangeRequest: null } : null,
+        entry: cr.entry ? withAttachmentUrls({ ...cr.entry, activeChangeRequest: null }) : null,
       }));
     },
 
@@ -146,8 +157,8 @@ export function wikiModerationApi(db: RlsDb) {
 
           // Copy images and tags from the source private entry if it still exists.
           // Images are copied (not moved) so the private entry keeps its own rows and
-          // remains intact. Storage files are shared by path; the cleanup cron handles
-          // orphaned files — we never delete from storage on private entry deletion.
+          // remains intact. Storage files are shared by path. If the source entry was deleted, its image files
+          // were kept for this open request (see deleteEntry), so the images the body links still load.
           if (changeRequest.entryId) {
             const sourceImages = await tx.query.wikiEntryImages.findMany({
               where: { entryId: changeRequest.entryId },
@@ -159,6 +170,25 @@ export function wikiModerationApi(db: RlsDb) {
                   storagePath: img.storagePath,
                   altText: img.altText,
                   uploadedBy: img.uploadedBy,
+                }))
+              );
+            }
+
+            // Attachments too, approved: the moderator saw them with the entry. Files are shared by path like images.
+            const sourceAttachments = await tx.query.wikiEntryAttachments.findMany({
+              where: { entryId: changeRequest.entryId, status: "approved" },
+            });
+            if (sourceAttachments.length > 0) {
+              await tx.insert(wikiEntryAttachments).values(
+                sourceAttachments.map((attachment) => ({
+                  entryId: newEntry.id,
+                  storagePath: attachment.storagePath,
+                  fileName: attachment.fileName,
+                  contentType: attachment.contentType,
+                  sizeBytes: attachment.sizeBytes,
+                  status: "approved" as const,
+                  uploadedBy: attachment.uploadedBy,
+                  createdAt: attachment.createdAt,
                 }))
               );
             }
@@ -243,6 +273,42 @@ export function wikiModerationApi(db: RlsDb) {
       });
     },
 
+    // Attachments added to public entries that wait for a moderator, oldest first
+    async getPendingAttachments(): Promise<WikiPendingAttachment[]> {
+      const pending = await db.admin.query.wikiEntryAttachments.findMany({
+        where: { status: "pending" },
+        with: { entry: { columns: { id: true }, with: { translations: { columns: { locale: true, title: true } } } } },
+        orderBy: { createdAt: "asc" },
+      });
+      return pending.map((attachment) => ({
+        ...attachment,
+        url: wikiStorage.getPublicUrl(attachment.storagePath).data.publicUrl,
+      }));
+    },
+
+    // Approve a pending attachment: visible on the public entry from now on
+    async approveAttachment(attachmentId: string): Promise<void> {
+      const updated = await db.admin
+        .update(wikiEntryAttachments)
+        .set({ status: "approved" })
+        .where(and(eq(wikiEntryAttachments.id, attachmentId), eq(wikiEntryAttachments.status, "pending")))
+        .returning({ id: wikiEntryAttachments.id });
+      if (updated.length === 0) throw new Error("Pending attachment not found");
+    },
+
+    // Reject a pending attachment: removed from the entry, the file too unless another attachment uses it
+    async rejectAttachment(attachmentId: string): Promise<void> {
+      const [deleted] = await db.admin
+        .delete(wikiEntryAttachments)
+        .where(and(eq(wikiEntryAttachments.id, attachmentId), eq(wikiEntryAttachments.status, "pending")))
+        .returning({ storagePath: wikiEntryAttachments.storagePath });
+      if (!deleted) throw new Error("Pending attachment not found");
+      const sharing = await db.admin.query.wikiEntryAttachments.findFirst({
+        where: { storagePath: deleted.storagePath },
+      });
+      if (!sharing) await wikiStorage.remove([deleted.storagePath]);
+    },
+
     // Get a single change request with full entry context for the moderation UI
     async getChangeRequestById(id: string): Promise<WikiModerationChangeRequest | undefined> {
       const result = await db.admin.query.wikiChangeRequests.findFirst({
@@ -250,7 +316,10 @@ export function wikiModerationApi(db: RlsDb) {
         with: reviewQueueWith,
       });
       if (!result) return undefined;
-      return { ...result, entry: result.entry ? { ...result.entry, activeChangeRequest: null } : null };
+      return {
+        ...result,
+        entry: result.entry ? withAttachmentUrls({ ...result.entry, activeChangeRequest: null }) : null,
+      };
     },
   };
 }

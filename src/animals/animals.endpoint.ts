@@ -36,6 +36,17 @@ export const animalSchema = z.object({
   dateOfDeath: ez.dateOut().nullable(),
   deathReason: deathReasonSchema.nullable(),
   herdId: z.string().nullable(),
+  color: z.string().nullable(),
+  notes: z.string().nullable(),
+  // An animal of another farm, left out of the animal list by default
+  external: z.boolean(),
+  originFarm: z.string().nullable(),
+});
+
+export const latestAnimalWeightSchema = z.object({
+  id: z.string(),
+  date: ez.dateOut(),
+  weightKg: z.number(),
 });
 
 const herdSchema = z.object({
@@ -67,9 +78,34 @@ const outdoorScheduleSchema = z.object({
   recurrence: recurrenceSchema.nullable(),
 });
 
+// A date range in which the herd did something else than its schedules say; takes precedence over them
+const outdoorScheduleOverrideSchema = z.object({
+  id: z.string(),
+  farmId: z.string(),
+  herdId: z.string(),
+  meadowId: z.string().nullable(),
+  meadow: z.object({ id: z.string(), name: z.string(), size: z.number() }).nullable().optional(),
+  startDate: ez.dateOut(),
+  // inclusive, the same as startDate for a single day
+  endDate: ez.dateOut(),
+  type: outdoorScheduleTypeSchema,
+  notes: z.string().nullable(),
+});
+
 const herdWithRelationsSchema = herdSchema.extend({
   animals: z.array(animalSchema),
   outdoorSchedules: z.array(outdoorScheduleSchema),
+  // optional for backwards compatibility of the schema, always sent
+  outdoorScheduleOverrides: z.array(outdoorScheduleOverrideSchema).optional(),
+});
+
+const createOutdoorScheduleOverrideSchema = z.object({
+  startDate: ez.dateIn(),
+  endDate: ez.dateIn(),
+  type: outdoorScheduleTypeSchema,
+  notes: z.string().optional().nullable(),
+  // not for stable overrides
+  meadowId: z.string().optional().nullable(),
 });
 
 const createOutdoorScheduleSchema = z.object({
@@ -112,6 +148,7 @@ const customOutdoorJournalCategorySchema = z.object({
 });
 
 const animalWithRelationsSchema = animalSchema.extend({
+  latestWeight: latestAnimalWeightSchema.nullable().optional(),
   get earTag() {
     return earTagSchema.nullable();
   },
@@ -140,8 +177,13 @@ const createAnimalSchema = z.object({
   dateOfDeath: ez.dateIn().optional().nullable(),
   deathReason: deathReasonSchema.optional().nullable(),
   herdId: z.string().optional().nullable(),
+  color: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
   // Day from which a herdId change applies. Defaults to today.
   herdEffectiveDate: ez.dateIn().optional().nullable(),
+  // An animal of another farm, left out of the animal list by default. Defaults to false.
+  external: z.boolean().optional(),
+  originFarm: z.string().optional().nullable(),
 });
 
 const updateAnimalSchema = createAnimalSchema.partial();
@@ -168,17 +210,23 @@ export const getFarmAnimalsEndpoint = animalsRead.build({
       .optional()
       .transform((value) => value === "true")
       .default(true),
+    // animals of other farms are left out unless "true"
+    includeExternal: z
+      .string()
+      .optional()
+      .transform((value) => value === "true"),
   }),
   output: z.object({
     result: z.array(
       animalSchema.extend({
         milkAndMeatUsable: z.boolean(),
+        latestWeight: latestAnimalWeightSchema.nullable().optional(),
       })
     ),
     count: z.number(),
   }),
   handler: async ({ input, ctx: { animals, farmId } }) => {
-    const result = await animals.getAnimalsForFarm(farmId, input.onlyLiving, input.animalTypes);
+    const result = await animals.getAnimalsForFarm(farmId, input.onlyLiving, input.animalTypes, input.includeExternal);
     return {
       result,
       count: result.length,
@@ -239,8 +287,8 @@ export const batchUpdateAnimalsEndpoint = animalsWrite.build({
       registered: z.boolean().optional(),
       dateOfDeath: ez.dateIn().optional(),
       deathReason: deathReasonSchema.optional(),
-      motherId: z.string().optional(),
-      fatherId: z.string().optional(),
+      motherId: z.string().optional().nullable(),
+      fatherId: z.string().optional().nullable(),
     }),
   }),
   output: z.object({
@@ -248,7 +296,6 @@ export const batchUpdateAnimalsEndpoint = animalsWrite.build({
     count: z.number(),
   }),
   handler: async ({ input, ctx: { animals } }) => {
-    console.log(input.data);
     const result = await animals.batchUpdateAnimals(input.animalIds, input.data);
     return {
       result,
@@ -321,6 +368,7 @@ const familyTreeNodeSchema = z.object({
   dateOfBirth: ez.dateOut(),
   dateOfDeath: ez.dateOut().nullable(),
   sex: animalSexSchema,
+  external: z.boolean(),
 });
 
 const familyTreeEdgeSchema = z.object({
@@ -592,6 +640,64 @@ export const deleteOutdoorScheduleEndpoint = animalsWrite.build({
   output: z.object({}),
   handler: async ({ input: { outdoorScheduleId }, ctx: { animals } }) => {
     await animals.deleteOutdoorSchedule(outdoorScheduleId);
+    return {};
+  },
+});
+
+// --- Outdoor Schedule Override Endpoints ---
+
+export const getHerdOutdoorScheduleOverridesEndpoint = animalsRead.build({
+  method: "get",
+  input: z.object({ herdId: z.string() }),
+  output: z.object({
+    result: z.array(outdoorScheduleOverrideSchema),
+    count: z.number(),
+  }),
+  handler: async ({ input, ctx: { animals } }) => {
+    const result = await animals.getOutdoorScheduleOverridesForHerd(input.herdId);
+    return { result, count: result.length };
+  },
+});
+
+export const createOutdoorScheduleOverrideEndpoint = animalsWrite.build({
+  method: "post",
+  input: createOutdoorScheduleOverrideSchema.extend({ herdId: z.string() }),
+  output: outdoorScheduleOverrideSchema,
+  handler: async ({ input, ctx: { animals } }) => {
+    const { herdId, ...data } = input;
+    return animals.createOutdoorScheduleOverride(herdId, data);
+  },
+});
+
+export const getOutdoorScheduleOverrideByIdEndpoint = animalsRead.build({
+  method: "get",
+  input: z.object({ outdoorScheduleOverrideId: z.string() }),
+  output: outdoorScheduleOverrideSchema,
+  handler: async ({ input, ctx: { animals } }) => {
+    const override = await animals.getOutdoorScheduleOverrideById(input.outdoorScheduleOverrideId);
+    if (!override) {
+      throw createHttpError(404, "Outdoor schedule override not found");
+    }
+    return override;
+  },
+});
+
+export const updateOutdoorScheduleOverrideEndpoint = animalsWrite.build({
+  method: "patch",
+  input: createOutdoorScheduleOverrideSchema.partial().extend({ outdoorScheduleOverrideId: z.string() }),
+  output: outdoorScheduleOverrideSchema,
+  handler: async ({ input, ctx: { animals } }) => {
+    const { outdoorScheduleOverrideId, ...data } = input;
+    return animals.updateOutdoorScheduleOverride(outdoorScheduleOverrideId, data);
+  },
+});
+
+export const deleteOutdoorScheduleOverrideEndpoint = animalsWrite.build({
+  method: "delete",
+  input: z.object({ outdoorScheduleOverrideId: z.string() }),
+  output: z.object({}),
+  handler: async ({ input: { outdoorScheduleOverrideId }, ctx: { animals } }) => {
+    await animals.deleteOutdoorScheduleOverride(outdoorScheduleOverrideId);
     return {};
   },
 });

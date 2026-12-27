@@ -22,10 +22,28 @@ export const plotSchema = z.object({
   currentCropRotation: cropRotationSchema.nullable(),
 });
 
+// A crop rotation created together with the plot, in the same transaction
+const createPlotCropRotationSchema = z.object({
+  cropId: z.string(),
+  fromDate: ez.dateIn(),
+  toDate: ez.dateIn(),
+  // undefined: the crop's default usage code
+  usage: z.number().int().nullable().optional(),
+  sowingDate: ez.dateIn().optional(),
+  recurrence: z
+    .object({
+      interval: z.number().int().min(1).default(1),
+      until: ez.dateIn().optional(),
+    })
+    .optional(),
+});
+
 const createPlotSchema = z.object({
   name: z.string(),
   localId: z.string().optional(),
-  usage: z.number().optional(),
+  // older app versions: a current-year rotation with the farm's crop for this code. Ignored when cropRotation is set.
+  usage: z.number().int().optional(),
+  cropRotation: createPlotCropRotationSchema.optional(),
   additionalUsages: z.string().optional(),
   cuttingDate: ez.dateIn().nullable().optional(),
   geometry: multiPolygonSchema,
@@ -36,7 +54,8 @@ const createPlotSchema = z.object({
 const updatePlotSchema = z.object({
   name: z.string().optional(),
   localId: z.string().optional(),
-  usage: z.number().optional(),
+  // older app versions: written onto the crop rotation covering today (see updatePlot)
+  usage: z.number().int().optional(),
   additionalUsages: z.string().optional(),
   cuttingDate: ez.dateIn().nullable().optional(),
   geometry: multiPolygonSchema.optional(),
@@ -79,12 +98,21 @@ export const getFarmPlotsEndpoint = plotsRead.build({
   },
 });
 
+export const getCropForUsageCodeEndpoint = plotsRead.build({
+  method: "get",
+  input: z.object({ usage: z.coerce.number().int() }),
+  output: z.object({ cropId: z.string().nullable() }),
+  handler: async ({ input, ctx: { plots, farmId } }) => {
+    return { cropId: await plots.findCropIdForUsageCode(farmId, input.usage) };
+  },
+});
+
 export const createPlotEndpoint = plotsWrite.build({
   method: "post",
   input: createPlotSchema,
   output: plotSchema,
-  handler: async ({ input, ctx: { plots } }) => {
-    return plots.createPlot(input);
+  handler: async ({ input, ctx: { plots, farmId } }) => {
+    return plots.createPlot(farmId, input);
   },
 });
 
@@ -138,7 +166,8 @@ export const commitPlotShapefileImportEndpoint = plotsWrite.build({
     .object({
       // format name from the preview, stored as the source of the overlays
       format: z.string(),
-      rows: z.array(createPlotSchema),
+      // rotations come from the usage codes here (createPlotsWithCrops), an explicit one isn't supported
+      rows: z.array(createPlotSchema.omit({ cropRotation: true })),
       overlays: z.array(shapefileImportOverlaySchema).default([]),
     })
     .refine((body) => body.rows.length + body.overlays.length > 0, { message: "nothing to import" }),
@@ -192,13 +221,15 @@ const splitPlotInputSchema = z.discriminatedUnion("strategy", [
     plotId: z.string(),
     strategy: z.literal("keep_reference"),
     originalPlotName: z.string().optional(),
-    subPlots: z.array(subPlotSchema).min(1),
+    // archive the kept original plot, which has no area left
+    archiveReference: z.boolean().optional(),
+    subPlots: z.array(subPlotSchema).min(1).max(100),
   }),
   z.object({
     plotId: z.string(),
     strategy: z.literal("delete_and_migrate"),
     migrateToIndex: z.number().int().min(0),
-    subPlots: z.array(subPlotSchema).min(1),
+    subPlots: z.array(subPlotSchema).min(1).max(100),
   }),
 ]);
 
@@ -216,20 +247,26 @@ export const splitPlotEndpoint = plotsWrite.build({
 const mergePlotsInputSchema = z.discriminatedUnion("strategy", [
   z.object({
     strategy: z.literal("keep_reference"),
-    plotIds: z.array(z.string()).min(2),
+    // archive the kept source plots, which have no area left
+    archiveReference: z.boolean().optional(),
+    plotIds: z.array(z.string()).min(2).max(100),
     name: z.string(),
     localId: z.string().optional(),
-    usage: z.number().optional(),
+    // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds
+    primaryPlotId: z.string().optional(),
+    usage: z.number().int().optional(),
     additionalUsages: z.string().optional(),
     cuttingDate: ez.dateIn().nullable().optional(),
     additionalNotes: z.string().optional(),
   }),
   z.object({
     strategy: z.literal("delete_and_migrate"),
-    plotIds: z.array(z.string()).min(2),
+    plotIds: z.array(z.string()).min(2).max(100),
     name: z.string(),
     localId: z.string().optional(),
-    usage: z.number().optional(),
+    // plot whose active crop rotation the merged plot takes over, defaults to the first of plotIds
+    primaryPlotId: z.string().optional(),
+    usage: z.number().int().optional(),
     additionalUsages: z.string().optional(),
     cuttingDate: ez.dateIn().nullable().optional(),
     additionalNotes: z.string().optional(),
@@ -240,9 +277,13 @@ export const mergePlotsEndpoint = plotsWrite.build({
   method: "post",
   input: mergePlotsInputSchema,
   output: plotSchema,
-  handler: async ({ input, ctx: { plots } }) => {
+  handler: async ({ input, ctx: { plots, farmId } }) => {
+    if (input.strategy === "keep_reference") {
+      const { strategy, plotIds, archiveReference, ...plotData } = input;
+      return plots.mergePlots(farmId, plotIds, plotData, { strategy, archiveReference });
+    }
     const { strategy, plotIds, ...plotData } = input;
-    return plots.mergePlots(plotIds, plotData, { strategy });
+    return plots.mergePlots(farmId, plotIds, plotData, { strategy });
   },
 });
 

@@ -6,11 +6,11 @@ Built with Express, Drizzle ORM, Zod validation, and Supabase (GoTrue auth + Pos
 
 ## License
 
-Licensed under [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) with the [Commons Clause](https://commonsclause.com/) — you may use, modify, and distribute freely, but **not sell** the software or services based on it. See [LICENSE](LICENSE) for details.
+Licensed under the [GNU Affero General Public License v3.0](LICENSE) with an additional app-store distribution permission and a trademark term. The licensor is Verein AgriColtivio. See [NOTICE](NOTICE) for these terms and [CLA.md](CLA.md) for contributions.
 
 ## Prerequisites
 
-- Node.js 22.22+
+- Node.js 22.24.0 (see `.node-version`)
 - pnpm 11 (`npm i -g pnpm@11`)
 - [Supabase CLI](https://supabase.com/docs/guides/local-development)
 - Docker (for tests and local Supabase)

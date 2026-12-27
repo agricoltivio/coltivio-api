@@ -254,6 +254,92 @@ describe("Animal parent-child relationships", () => {
     };
     expect(fatherChildrenBody.data.count).toBe(1);
   });
+
+  it("adds offspring to a parent via batch update and removes them by clearing the link", async () => {
+    const { jwt } = await createUserWithFarm();
+    const mother = await createAnimal(jwt, { name: "Mother", sex: "female" });
+    const firstCalf = await createAnimal(jwt, { name: "Calf 1", dateOfBirth: "2024-06-01" });
+    const secondCalf = await createAnimal(jwt, { name: "Calf 2", dateOfBirth: "2024-06-01" });
+
+    const addRes = await request(
+      "PATCH",
+      "/v1/animals/batch",
+      { animalIds: [firstCalf.id, secondCalf.id], data: { motherId: mother.id } },
+      jwt
+    );
+    expect(addRes.status).toBe(200);
+
+    const childrenRes = await request("GET", `/v1/animals/byId/${mother.id}/children`, undefined, jwt);
+    const childrenBody = (await childrenRes.json()) as { data: { count: number } };
+    expect(childrenBody.data.count).toBe(2);
+
+    const removeRes = await request(
+      "PATCH",
+      "/v1/animals/batch",
+      { animalIds: [firstCalf.id], data: { motherId: null } },
+      jwt
+    );
+    expect(removeRes.status).toBe(200);
+
+    const db = getAdminDb();
+    const dbFirstCalf = await db.query.animals.findFirst({ where: { id: firstCalf.id } });
+    const dbSecondCalf = await db.query.animals.findFirst({ where: { id: secondCalf.id } });
+    expect(dbFirstCalf!.motherId).toBeNull();
+    expect(dbSecondCalf!.motherId).toBe(mother.id);
+  });
+});
+
+describe("Animal color and notes", () => {
+  beforeEach(cleanDb);
+
+  it("defaults color and notes to null when omitted", async () => {
+    const { jwt } = await createUserWithFarm();
+    const animal = await createAnimal(jwt, { name: "Plain" });
+    expect(animal.color).toBeNull();
+    expect(animal.notes).toBeNull();
+  });
+
+  it("clears the ear tag with null, which makes the tag available again", async () => {
+    const { jwt } = await createUserWithFarm();
+    const createRes = await request("POST", "/v1/earTags/range", { fromNumber: "CH060", toNumber: "CH060" }, jwt);
+    const [earTag] = ((await createRes.json()) as { data: { result: { id: string }[] } }).data.result;
+    const animal = await createAnimal(jwt, { earTagId: earTag.id });
+
+    const clearRes = await request("PATCH", `/v1/animals/byId/${animal.id}`, { earTagId: null }, jwt);
+    expect(clearRes.status).toBe(200);
+    expect(((await clearRes.json()) as { data: { earTagId: string | null } }).data.earTagId).toBeNull();
+    const availableRes = await request("GET", "/v1/earTags/available", undefined, jwt);
+    const available = ((await availableRes.json()) as { data: { result: { id: string }[] } }).data.result;
+    expect(available.map((tag) => tag.id)).toContain(earTag.id);
+  });
+
+  it("creates, updates and clears color and notes", async () => {
+    const { jwt } = await createUserWithFarm();
+    const animal = await createAnimal(jwt, { name: "Bella", color: "brown", notes: "Calm, easy to milk" });
+    expect(animal.color).toBe("brown");
+    expect(animal.notes).toBe("Calm, easy to milk");
+
+    const updateRes = await request(
+      "PATCH",
+      `/v1/animals/byId/${animal.id}`,
+      { color: "black and white", notes: "Line one\nLine two" },
+      jwt
+    );
+    expect(updateRes.status).toBe(200);
+
+    const getRes = await request("GET", `/v1/animals/byId/${animal.id}`, undefined, jwt);
+    const getBody = (await getRes.json()) as { data: { color: string | null; notes: string | null } };
+    expect(getBody.data.color).toBe("black and white");
+    expect(getBody.data.notes).toBe("Line one\nLine two");
+
+    const clearRes = await request("PATCH", `/v1/animals/byId/${animal.id}`, { color: null, notes: null }, jwt);
+    expect(clearRes.status).toBe(200);
+
+    const db = getAdminDb();
+    const dbAnimal = await db.query.animals.findFirst({ where: { id: animal.id } });
+    expect(dbAnimal!.color).toBeNull();
+    expect(dbAnimal!.notes).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -336,6 +422,30 @@ describe("Herds CRUD", () => {
       where: { id: a2.id },
     });
     expect(dbA2!.herdId).toBe(herd.id);
+  });
+
+  it("rejects foreign animal IDs when creating or updating a herd", async () => {
+    const { jwt } = await createUserWithFarm({}, `herd-local-${Date.now()}@test.ch`);
+    const { jwt: foreignJwt } = await createUserWithFarm({}, `herd-foreign-${Date.now()}@test.ch`);
+    const localAnimal = await createAnimal(jwt, { name: "Local" });
+    const foreignAnimal = await createAnimal(foreignJwt, { name: "Foreign" });
+
+    const createRes = await request(
+      "POST",
+      "/v1/animals/herds",
+      { name: "Cross-farm herd", animalIds: [localAnimal.id, foreignAnimal.id] },
+      jwt
+    );
+    expect(createRes.status).toBe(400);
+
+    const herd = await createHerd(jwt, { name: "Local herd", animalIds: [localAnimal.id] });
+    const updateRes = await request(
+      "PATCH",
+      `/v1/animals/herds/byId/${herd.id}`,
+      { animalIds: [localAnimal.id, foreignAnimal.id] },
+      jwt
+    );
+    expect(updateRes.status).toBe(400);
   });
 
   it("deletes a herd", async () => {
@@ -443,6 +553,7 @@ describe("Herds with inline outdoor schedules", () => {
       jwt
     );
     expect(res.status).toBe(409);
+    expect(((await res.json()) as { code?: string }).code).toBe("outdoor_schedule_overlap");
 
     // Verify nothing was created in DB
     const db = getAdminDb();
@@ -520,6 +631,7 @@ describe("Herds with inline outdoor schedules", () => {
       jwt
     );
     expect(res.status).toBe(409);
+    expect(((await res.json()) as { code?: string }).code).toBe("outdoor_schedule_overlap");
 
     // Verify DB unchanged (no schedules created)
     const db = getAdminDb();
@@ -562,6 +674,39 @@ describe("Herds with inline outdoor schedules", () => {
 // ---------------------------------------------------------------------------
 describe("Outdoor Schedules CRUD", () => {
   beforeEach(cleanDb);
+
+  it("adds a schedule that overlaps nothing to a herd that already holds overlapping schedules", async () => {
+    const { jwt, farmId } = await createUserWithFarm();
+    const herd = await createHerd(jwt, { name: "OverlapHerd" });
+    await createOutdoorSchedule(jwt, herd.id, { startDate: "2025-05-01", endDate: "2025-07-31" });
+    // An overlapping row as it could be stored from before
+    await getAdminDb()
+      .insert(schema.outdoorSchedules)
+      .values({
+        farmId,
+        herdId: herd.id,
+        startDate: new Date("2025-07-01"),
+        endDate: new Date("2025-08-31"),
+        type: "pasture",
+      });
+
+    const res = await request(
+      "POST",
+      `/v1/animals/herds/byId/${herd.id}/outdoorSchedules`,
+      { startDate: "2025-10-01", endDate: "2025-10-31", type: "pasture" },
+      jwt
+    );
+    expect(res.status).toBe(200);
+
+    const overlapping = await request(
+      "POST",
+      `/v1/animals/herds/byId/${herd.id}/outdoorSchedules`,
+      { startDate: "2025-08-15", endDate: "2025-09-15", type: "pasture" },
+      jwt
+    );
+    expect(overlapping.status).toBe(409);
+    expect(((await overlapping.json()) as { code?: string }).code).toBe("outdoor_schedule_overlap");
+  });
 
   it("creates a schedule without recurrence", async () => {
     const { jwt } = await createUserWithFarm();
@@ -671,6 +816,7 @@ describe("Outdoor Schedules CRUD", () => {
       jwt
     );
     expect(res.status).toBe(409);
+    expect(((await res.json()) as { code?: string }).code).toBe("outdoor_schedule_overlap");
 
     // Verify DB: still only one schedule
     const db = getAdminDb();
@@ -2086,5 +2232,317 @@ describe("Animal import — dateOfDeath and parent resolution", () => {
     // Animal was still created, just no parent set
     expect(animal).toBeDefined();
     expect(animal!.motherId).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Parent links after a sex or type change
+// ---------------------------------------------------------------------------
+describe("Unlinking relatives after a sex or type change", () => {
+  beforeEach(cleanDb);
+
+  async function parentIds(animalId: string) {
+    const db = getAdminDb();
+    const [animal] = await db
+      .select({ motherId: schema.animals.motherId, fatherId: schema.animals.fatherId })
+      .from(schema.animals)
+      .where(eq(schema.animals.id, animalId));
+    return animal;
+  }
+
+  it("a sex change unlinks the offspring, the other parent stays", async () => {
+    const { jwt } = await createUserWithFarm();
+    const mother = await createAnimal(jwt, { name: "Mutter", sex: "female" });
+    const father = await createAnimal(jwt, { name: "Vater", sex: "male" });
+    const calf = await createAnimal(jwt, { name: "Kalb", motherId: mother.id, fatherId: father.id });
+
+    const res = await request("PATCH", `/v1/animals/byId/${mother.id}`, { sex: "male" }, jwt);
+    expect(res.status).toBe(200);
+    expect(await parentIds(calf.id)).toEqual({ motherId: null, fatherId: father.id });
+  });
+
+  it("a type change unlinks its own parents and its offspring", async () => {
+    const { jwt } = await createUserWithFarm();
+    const grandmother = await createAnimal(jwt, { name: "Grossmutter", sex: "female" });
+    const mother = await createAnimal(jwt, { name: "Mutter", sex: "female", motherId: grandmother.id });
+    const calf = await createAnimal(jwt, { name: "Kalb", motherId: mother.id });
+
+    const res = await request("PATCH", `/v1/animals/byId/${mother.id}`, { type: "goat" }, jwt);
+    expect(res.status).toBe(200);
+    expect((await parentIds(mother.id)).motherId).toBeNull();
+    expect((await parentIds(calf.id)).motherId).toBeNull();
+  });
+
+  it("other changes leave the links alone, also when they already don't fit", async () => {
+    const { jwt } = await createUserWithFarm();
+    const mother = await createAnimal(jwt, { name: "Mutter", sex: "female", type: "goat" });
+    const calf = await createAnimal(jwt, { name: "Kalb", motherId: mother.id });
+
+    const res = await request("PATCH", `/v1/animals/byId/${mother.id}`, { name: "Neu" }, jwt);
+    expect(res.status).toBe(200);
+    expect((await parentIds(calf.id)).motherId).toBe(mother.id);
+
+    // The edit form always sends sex and type: unchanged values leave the links alone too
+    const formSaveRes = await request(
+      "PATCH",
+      `/v1/animals/byId/${mother.id}`,
+      { name: "Neuer", sex: "female", type: "goat" },
+      jwt
+    );
+    expect(formSaveRes.status).toBe(200);
+    expect((await parentIds(calf.id)).motherId).toBe(mother.id);
+  });
+
+  it("rejects a mother set in the same request that doesn't fit the new type", async () => {
+    const { jwt } = await createUserWithFarm();
+    const cowMother = await createAnimal(jwt, { name: "Kuh", sex: "female" });
+    const calf = await createAnimal(jwt, { name: "Kalb" });
+
+    const singleRes = await request(
+      "PATCH",
+      `/v1/animals/byId/${calf.id}`,
+      { type: "goat", motherId: cowMother.id },
+      jwt
+    );
+    expect(singleRes.status).toBe(400);
+    expect(((await singleRes.json()) as { code?: string }).code).toBe("invalid_parent");
+
+    const batchRes = await request(
+      "PATCH",
+      "/v1/animals/batch",
+      { animalIds: [calf.id], data: { type: "goat", motherId: cowMother.id } },
+      jwt
+    );
+    expect(batchRes.status).toBe(400);
+    expect(((await batchRes.json()) as { code?: string }).code).toBe("invalid_parent");
+
+    // Nothing was saved
+    const [stored] = await getAdminDb()
+      .select({ type: schema.animals.type, motherId: schema.animals.motherId })
+      .from(schema.animals)
+      .where(eq(schema.animals.id, calf.id));
+    expect(stored).toEqual({ type: "cow", motherId: null });
+  });
+
+  it("a type change with the stored mother resent unlinks her instead of failing", async () => {
+    const { jwt } = await createUserWithFarm();
+    const cowMother = await createAnimal(jwt, { name: "Kuh", sex: "female" });
+    const calf = await createAnimal(jwt, { name: "Kalb", motherId: cowMother.id });
+
+    // The web edit form sends the parents on every save, also after a type change
+    const res = await request("PATCH", `/v1/animals/byId/${calf.id}`, { type: "goat", motherId: cowMother.id }, jwt);
+    expect(res.status).toBe(200);
+    expect((await parentIds(calf.id)).motherId).toBeNull();
+
+    const otherCalf = await createAnimal(jwt, { name: "Kalb 2", motherId: cowMother.id });
+    const batchRes = await request(
+      "PATCH",
+      "/v1/animals/batch",
+      { animalIds: [otherCalf.id], data: { type: "goat", motherId: cowMother.id } },
+      jwt
+    );
+    expect(batchRes.status).toBe(200);
+    expect((await parentIds(otherCalf.id)).motherId).toBeNull();
+  });
+
+  it("a batch type change keeps links between animals changed together", async () => {
+    const { jwt } = await createUserWithFarm();
+    const mother = await createAnimal(jwt, { name: "Mutter", sex: "female" });
+    const calf = await createAnimal(jwt, { name: "Kalb", motherId: mother.id });
+    const outsideCalf = await createAnimal(jwt, { name: "Anderes Kalb", motherId: mother.id });
+
+    const res = await request(
+      "PATCH",
+      "/v1/animals/batch",
+      { animalIds: [mother.id, calf.id], data: { type: "goat" } },
+      jwt
+    );
+    expect(res.status).toBe(200);
+    expect((await parentIds(calf.id)).motherId).toBe(mother.id);
+    expect((await parentIds(outsideCalf.id)).motherId).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Outdoor schedule overrides and stable time
+// ---------------------------------------------------------------------------
+describe("Outdoor schedule overrides", () => {
+  beforeEach(cleanDb);
+
+  type OverrideResponse = {
+    id: string;
+    herdId: string;
+    type: string;
+    startDate: string;
+    endDate: string;
+    notes: string | null;
+    meadowId: string | null;
+  };
+
+  async function createOverride(jwt: string, herdId: string, body: Record<string, unknown>) {
+    return request("POST", `/v1/animals/herds/byId/${herdId}/outdoorScheduleOverrides`, body, jwt);
+  }
+
+  async function journalEntries(jwt: string) {
+    const res = await request(
+      "GET",
+      "/v1/animals/outdoorJournal?fromDate=2027-01-01&toDate=2027-12-31",
+      undefined,
+      jwt
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { entries: { startDate: string; endDate: string }[] } };
+    return body.data.entries.map((entry) => [entry.startDate.slice(0, 10), entry.endDate.slice(0, 10)]);
+  }
+
+  async function herdWithSheep(jwt: string) {
+    const sheep = await createAnimal(jwt, {
+      type: "sheep",
+      sex: "female",
+      dateOfBirth: "2020-01-01",
+      usage: "other",
+    });
+    return createHerd(jwt, { animalIds: [sheep.id] });
+  }
+
+  it("creates, lists, updates and deletes an override", async () => {
+    const { jwt } = await createUserWithFarm();
+    const herd = await createHerd(jwt, { name: "OverrideHerd" });
+
+    const createRes = await createOverride(jwt, herd.id, {
+      startDate: "2027-05-10",
+      endDate: "2027-05-11",
+      type: "stable",
+      notes: "Unwetter",
+    });
+    expect(createRes.status).toBe(200);
+    const created = ((await createRes.json()) as { data: OverrideResponse }).data;
+    expect(created).toMatchObject({ herdId: herd.id, type: "stable", notes: "Unwetter", meadowId: null });
+
+    const listRes = await request("GET", `/v1/animals/herds/byId/${herd.id}/outdoorScheduleOverrides`, undefined, jwt);
+    expect(((await listRes.json()) as { data: { count: number } }).data.count).toBe(1);
+
+    // the herd response carries the overrides too
+    const herdRes = await request("GET", `/v1/animals/herds/byId/${herd.id}`, undefined, jwt);
+    const herdBody = (await herdRes.json()) as { data: { outdoorScheduleOverrides: OverrideResponse[] } };
+    expect(herdBody.data.outdoorScheduleOverrides.map((override) => override.id)).toEqual([created.id]);
+
+    const updateRes = await request(
+      "PATCH",
+      `/v1/animals/herds/outdoorScheduleOverrides/byId/${created.id}`,
+      { type: "exercise_yard", endDate: "2027-05-12" },
+      jwt
+    );
+    expect(updateRes.status).toBe(200);
+    const updated = ((await updateRes.json()) as { data: OverrideResponse }).data;
+    expect(updated.type).toBe("exercise_yard");
+    expect(updated.endDate.slice(0, 10)).toBe("2027-05-12");
+    expect(updated.notes).toBe("Unwetter");
+
+    const deleteRes = await request(
+      "DELETE",
+      `/v1/animals/herds/outdoorScheduleOverrides/byId/${created.id}`,
+      undefined,
+      jwt
+    );
+    expect(deleteRes.status).toBe(200);
+    const db = getAdminDb();
+    expect(await db.$count(schema.outdoorScheduleOverrides)).toBe(0);
+  });
+
+  it("rejects overlapping overrides of the same herd with a code", async () => {
+    const { jwt } = await createUserWithFarm();
+    const herd = await createHerd(jwt);
+    expect(
+      (await createOverride(jwt, herd.id, { startDate: "2027-05-10", endDate: "2027-05-12", type: "stable" })).status
+    ).toBe(200);
+
+    const overlapping = await createOverride(jwt, herd.id, {
+      startDate: "2027-05-12",
+      endDate: "2027-05-14",
+      type: "pasture",
+    });
+    expect(overlapping.status).toBe(409);
+    expect(((await overlapping.json()) as { code?: string }).code).toBe("outdoor_schedule_override_overlap");
+
+    // directly after is fine
+    expect(
+      (await createOverride(jwt, herd.id, { startDate: "2027-05-13", endDate: "2027-05-14", type: "pasture" })).status
+    ).toBe(200);
+  });
+
+  it("rejects an end before the start and a meadow on stable time", async () => {
+    const { jwt } = await createUserWithFarm();
+    const herd = await createHerd(jwt);
+
+    const reversed = await createOverride(jwt, herd.id, {
+      startDate: "2027-05-12",
+      endDate: "2027-05-10",
+      type: "stable",
+    });
+    expect(reversed.status).toBe(400);
+    expect(((await reversed.json()) as { code?: string }).code).toBe("invalid_date_range");
+
+    const stableOnMeadow = await createOverride(jwt, herd.id, {
+      startDate: "2027-05-10",
+      endDate: "2027-05-10",
+      type: "stable",
+      meadowId: "00000000-0000-0000-0000-000000000000",
+    });
+    expect(stableOnMeadow.status).toBe(400);
+
+    // also for a stable schedule
+    const stableScheduleRes = await request(
+      "POST",
+      `/v1/animals/herds/byId/${herd.id}/outdoorSchedules`,
+      {
+        startDate: "2027-01-01",
+        endDate: "2027-03-31",
+        type: "stable",
+        meadowId: "00000000-0000-0000-0000-000000000000",
+      },
+      jwt
+    );
+    expect(stableScheduleRes.status).toBe(400);
+  });
+
+  it("can't add an override to another farm's herd", async () => {
+    const { jwt: ownerJwt } = await createUserWithFarm();
+    const herd = await createHerd(ownerJwt);
+    const { jwt: otherJwt } = await createUserWithFarm(undefined, "other-farm@test.com");
+
+    const res = await createOverride(otherJwt, herd.id, {
+      startDate: "2027-05-10",
+      endDate: "2027-05-10",
+      type: "stable",
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("the outdoor journal applies overrides: stable days are cut out, pasture days on top are added", async () => {
+    const { jwt } = await createUserWithFarm();
+    const herd = await herdWithSheep(jwt);
+    await createOutdoorSchedule(jwt, herd.id, { startDate: "2027-05-01", endDate: "2027-05-31" });
+
+    expect(
+      (await createOverride(jwt, herd.id, { startDate: "2027-05-10", endDate: "2027-05-11", type: "stable" })).status
+    ).toBe(200);
+    expect(
+      (await createOverride(jwt, herd.id, { startDate: "2027-06-05", endDate: "2027-06-06", type: "pasture" })).status
+    ).toBe(200);
+
+    expect(await journalEntries(jwt)).toEqual([
+      ["2027-05-01", "2027-05-09"],
+      ["2027-05-12", "2027-05-31"],
+      ["2027-06-05", "2027-06-06"],
+    ]);
+  });
+
+  it("a stable schedule doesn't count as outdoor time", async () => {
+    const { jwt } = await createUserWithFarm();
+    const herd = await herdWithSheep(jwt);
+    await createOutdoorSchedule(jwt, herd.id, { startDate: "2027-01-01", endDate: "2027-03-31", type: "stable" });
+
+    expect(await journalEntries(jwt)).toEqual([]);
   });
 });

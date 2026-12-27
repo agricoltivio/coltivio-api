@@ -1,0 +1,6 @@
+CREATE POLICY "entry farm manages images" ON "wiki_entry_images" AS PERMISSIVE FOR ALL TO "authenticated" USING (EXISTS (SELECT 1 FROM "wiki_entries" we WHERE we.id = "wiki_entry_images"."entry_id" AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))) WITH CHECK (EXISTS (SELECT 1 FROM "wiki_entries" we WHERE we.id = "wiki_entry_images"."entry_id" AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid)));--> statement-breakpoint
+DROP POLICY "follow entry access for images" ON "wiki_entry_images";--> statement-breakpoint
+CREATE POLICY "follow entry access for images" ON "wiki_entry_images" AS PERMISSIVE FOR SELECT TO "authenticated" USING (
+        EXISTS (SELECT 1 FROM "wiki_entries" we WHERE we.id = "wiki_entry_images"."entry_id" AND we.status = 'published'::wiki_entry_status AND we.visibility = 'public'::wiki_visibility)
+        OR EXISTS (SELECT 1 FROM "wiki_entries" we WHERE we.id = "wiki_entry_images"."entry_id" AND we.farm_id = (SELECT current_setting('request.farm_id', TRUE)::uuid))
+      );

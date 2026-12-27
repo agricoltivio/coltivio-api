@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import { TFunction } from "i18next";
 import { txEmailApi } from "../brevo/brevo";
 import { RlsDb } from "../db/db";
+import { sowingUnits } from "../sowings/sowing-units";
 
 export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: string = "de") {
   return {
@@ -13,7 +14,8 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
       tillages: boolean,
       fertilizerApplications: boolean,
       cropProtectionApplications: boolean,
-      harvests: boolean
+      harvests: boolean,
+      sowings: boolean = false
     ): Promise<{ buffer: Buffer; fileName: string }> {
       const selectedFlags = {
         cropRotations,
@@ -21,6 +23,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
         fertilizerApplications,
         cropProtectionApplications,
         harvests,
+        sowings,
       };
       return await rlsDb.rls(async (tx) => {
         // Plots archived before the report period are left out, plots archived during it are shown up to that day
@@ -49,6 +52,13 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
             },
             fertilizerApplications: {
               with: { fertilizer: true },
+              orderBy: { date: "desc" },
+              where: {
+                AND: [{ date: { gte: fromDate } }, { date: { lte: toDate } }],
+              },
+            },
+            sowings: {
+              with: { crop: true, seed: true },
               orderBy: { date: "desc" },
               where: {
                 AND: [{ date: { gte: fromDate } }, { date: { lte: toDate } }],
@@ -105,6 +115,14 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
 
         // Format date as DD.MM without year
         const fmtDate = (d: Date) => d.toLocaleDateString(locale, { day: "2-digit", month: "2-digit" });
+
+        // base amounts are grams (weight) or pieces (seeds / plants); weight is shown in kg
+        const formatSowingTotal = (sowing: { unit: keyof typeof sowingUnits; totalBaseAmount: number }) => {
+          const { countUnit } = sowingUnits[sowing.unit];
+          return countUnit
+            ? `${Math.round(sowing.totalBaseAmount)} ${t(`sowings.units.${countUnit}`)}`
+            : `${(sowing.totalBaseAmount / 1000).toFixed(2)} kg`;
+        };
 
         const PLOT_COL = 1;
         const MONTH_START_COL = 2;
@@ -192,6 +210,15 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
           return results;
         };
 
+        // Usage code of a plot on a date: the usage code of the crop rotation covering that date (latest start
+        // first)
+        const usageOnDate = (plot: (typeof plots)[0], date: Date): number | null => {
+          const coveringRotation = [...plot.cropRotations]
+            .reverse()
+            .find((rotation) => expandCropRotation(rotation, date, date, plot.archivedAt).length > 0);
+          return coveringRotation ? coveringRotation.usage : null;
+        };
+
         // Write rotation bars for one plot's rotations on a single sheet row.
         // Fills each month cell individually (no merging) so column borders remain visible.
         // Dark bottom border separates rows; light gray right border separates columns.
@@ -259,13 +286,30 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
           const fertilizerApplicationRows: any[][] = [];
           const cropProtectionApplicationRows: any[][] = [];
           const harvestRows: any[][] = [];
+          const sowingRows: (string | number)[][] = [];
 
           for (const plot of plots) {
+            if (sowings) {
+              plot.sowings.forEach((sowing) => {
+                sowingRows.push([
+                  plot.name,
+                  usageOnDate(plot, sowing.date) ?? "",
+                  sowing.date.toLocaleDateString(locale),
+                  (sowing.size / 100).toFixed(2),
+                  sowing.crop.name,
+                  sowing.seed?.name ?? "",
+                  sowing.amount,
+                  t(`sowings.units.${sowing.unit}`),
+                  formatSowingTotal(sowing),
+                ]);
+              });
+            }
+
             if (tillages) {
               plot.tillages.forEach((tillage) => {
                 tillageRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, tillage.date) ?? "",
                   tillage.date.toLocaleDateString(locale),
                   (tillage.size / 100).toFixed(2),
                   tillage.reason ? t(`tillages.reasons.${tillage.reason}`) : "",
@@ -278,10 +322,11 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.fertilizerApplications.forEach((application) => {
                 fertilizerApplicationRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, application.date) ?? "",
                   application.date.toLocaleDateString(locale),
                   (application.size / 100).toFixed(2),
                   application.fertilizer.name,
+                  application.fertilizer.registrationNumber ?? "",
                   t(`units.short.${application.fertilizer.unit}`),
                   t(`application_units.${application.unit}`),
                   application.numberOfUnits,
@@ -295,13 +340,14 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.cropProtectionApplications.forEach((application) => {
                 cropProtectionApplicationRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, application.dateTime) ?? "",
                   application.dateTime.toLocaleDateString(locale, {
                     hour: "2-digit",
                     minute: "2-digit",
                   }),
                   (application.size / 100).toFixed(2),
                   application.product.name,
+                  application.product.registrationNumber ?? "",
                   t(`units.short.${application.product.unit}`),
                   t(`application_units.${application.unit}`),
                   application.numberOfUnits,
@@ -315,7 +361,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               plot.harvests.forEach((harvest) => {
                 harvestRows.push([
                   plot.name,
-                  plot.usage,
+                  usageOnDate(plot, harvest.date) ?? "",
                   harvest.date.toLocaleDateString(locale),
                   (harvest.size / 100).toFixed(2),
                   harvest.crop.name,
@@ -350,6 +396,34 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
           mainTitle.alignment = { vertical: "middle" };
           rowIndex += 3;
 
+          if (sowings && sowingRows.length > 0) {
+            sheet.mergeCells(`A${rowIndex}:J${rowIndex}`);
+            sheet.getCell(`A${rowIndex}`).value = t("sowings.sowing");
+            sheet.getCell(`A${rowIndex}`).font = { bold: true, size: 14, color: { argb: "FFFFFFFF" } };
+            sheet.getCell(`A${rowIndex}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF4472C4" } };
+            rowIndex += 2;
+
+            sheet.addTable({
+              name: "main_sowings",
+              ref: `A${rowIndex}`,
+              headerRow: true,
+              style: { showRowStripes: true },
+              columns: [
+                { name: t("plots.plot") },
+                { name: t("plots.usage") },
+                { name: t("common.date") },
+                { name: t("common.size_a") },
+                { name: t("crops.crop") },
+                { name: t("sowings.seed") },
+                { name: t("sowings.amount") },
+                { name: t("common.unit") },
+                { name: t("common.total") },
+              ],
+              rows: sowingRows,
+            });
+            rowIndex += sowingRows.length + 3;
+          }
+
           if (tillages && tillageRows.length > 0) {
             //tillages table
             sheet.mergeCells(`A${rowIndex}:J${rowIndex}`);
@@ -378,7 +452,8 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
 
           if (fertilizerApplications && fertilizerApplicationRows.length > 0) {
             // table fertilizer applications
-            sheet.mergeCells(`A${rowIndex}:J${rowIndex}`);
+            // One column more than the other sections: the registration number
+            sheet.mergeCells(`A${rowIndex}:K${rowIndex}`);
             sheet.getCell(`A${rowIndex}`).value = t("fertilizer_applications.fertilizer_application");
             sheet.getCell(`A${rowIndex}`).font = { bold: true, size: 14, color: { argb: "FFFFFFFF" } };
             sheet.getCell(`A${rowIndex}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF4472C4" } };
@@ -395,6 +470,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
                 { name: t("common.date") },
                 { name: t("common.size_a") },
                 { name: t("fertilizer_applications.fertilizer") },
+                { name: t("common.registration_number") },
                 { name: t("common.unit") },
                 { name: t("common.application_unit") },
                 { name: t("common.number_of_application_units") },
@@ -408,7 +484,8 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
 
           if (cropProtectionApplications && cropProtectionApplicationRows.length > 0) {
             // table crop protection applications
-            sheet.mergeCells(`A${rowIndex}:J${rowIndex}`);
+            // One column more than the other sections: the registration number
+            sheet.mergeCells(`A${rowIndex}:K${rowIndex}`);
             sheet.getCell(`A${rowIndex}`).value = t("crop_protections.crop_protection");
             sheet.getCell(`A${rowIndex}`).font = { bold: true, size: 14, color: { argb: "FFFFFFFF" } };
             sheet.getCell(`A${rowIndex}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF4472C4" } };
@@ -425,6 +502,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
                 { name: t("common.date") },
                 { name: t("common.size_a") },
                 { name: t("crop_protections.product") },
+                { name: t("common.registration_number") },
                 { name: t("common.unit") },
                 { name: t("common.application_unit") },
                 { name: t("common.number_of_application_units") },
@@ -499,7 +577,9 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
               continue;
             }
 
-            const { name, size, usage } = plot;
+            const { name, size } = plot;
+            // usage code at the end of the report period (or on the archive date)
+            const usage = usageOnDate(plot, plot.archivedAt && plot.archivedAt < toDate ? plot.archivedAt : toDate);
 
             // Plot banner
             sheet.mergeCells(`A${rowIndex}:H${rowIndex}`);
@@ -589,6 +669,31 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
                 rowIndex += tableRows.length + 3;
               }
             };
+            if (sowings) {
+              addSection(
+                t("sowings.sowing"),
+                [
+                  { key: "date", value: t("common.date") },
+                  { key: "size", value: t("common.size_a") },
+                  { key: "crop", value: t("crops.crop") },
+                  { key: "seed", value: t("sowings.seed") },
+                  { key: "amount", value: t("sowings.amount") },
+                  { key: "unit", value: t("common.unit") },
+                  { key: "total", value: t("common.total") },
+                ],
+                plot.sowings.map((sowing) => ({
+                  date: sowing.date.toLocaleDateString(locale),
+                  size: (sowing.size / 100).toFixed(2),
+                  crop: sowing.crop.name,
+                  seed: sowing.seed?.name ?? "",
+                  amount: sowing.amount,
+                  unit: t(`sowings.units.${sowing.unit}`),
+                  total: formatSowingTotal(sowing),
+                })),
+                plotIndex
+              );
+            }
+
             if (tillages) {
               addSection(
                 t("tillages.tillage"),
@@ -618,6 +723,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
                     key: "fertilizer",
                     value: t("fertilizer_applications.fertilizer"),
                   },
+                  { key: "registrationNumber", value: t("common.registration_number") },
                   { key: "unit", value: t("common.unit") },
                   { key: "applicationUnit", value: t("common.application_unit") },
                   {
@@ -637,6 +743,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
                   date: application.date.toLocaleDateString(locale),
                   size: (application.size / 100).toFixed(2),
                   fertilizer: application.fertilizer.name,
+                  registrationNumber: application.fertilizer.registrationNumber ?? "",
                   unit: t(`units.short.${application.fertilizer.unit}`),
                   applicationUnit: t(`application_units.${application.unit}`),
                   numberOfUnits: application.numberOfUnits,
@@ -657,6 +764,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
                     key: "product",
                     value: t("crop_protections.product"),
                   },
+                  { key: "registrationNumber", value: t("common.registration_number") },
                   { key: "unit", value: t("common.unit") },
                   { key: "applicationUnit", value: t("common.application_unit") },
                   {
@@ -679,6 +787,7 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
                   }),
                   size: (application.size / 100).toFixed(2),
                   product: application.product.name,
+                  registrationNumber: application.product.registrationNumber ?? "",
                   unit: t(`units.short.${application.product.unit}`),
                   applicationUnit: t(`application_units.${application.unit}`),
                   numberOfUnits: application.numberOfUnits,
@@ -768,7 +877,8 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
       tillages: boolean,
       fertilizerApplications: boolean,
       cropProtectionApplications: boolean,
-      harvests: boolean
+      harvests: boolean,
+      sowings: boolean = false
     ): Promise<void> {
       const { buffer, fileName } = await this.generateReportBuffer(
         fromDate,
@@ -777,7 +887,8 @@ export function fieldCalendarReportsApi(rlsDb: RlsDb, t: TFunction, locale: stri
         tillages,
         fertilizerApplications,
         cropProtectionApplications,
-        harvests
+        harvests,
+        sowings
       );
       await rlsDb.rls(async (tx) => {
         const user = await tx.query.profiles.findFirst({

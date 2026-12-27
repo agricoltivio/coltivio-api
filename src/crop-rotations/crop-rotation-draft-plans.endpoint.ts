@@ -22,6 +22,8 @@ const draftPlanRotationInputSchema = z.object({
   toDate: ez.dateIn(),
   recurrenceInterval: z.number().int().min(1).optional(),
   recurrenceUntil: ez.dateIn().optional(),
+  // federal usage code, clients preselect the crop's default. Omitted (older app versions): the crop's default; null: none
+  usage: z.number().int().optional().nullable(),
 });
 
 const draftPlanPlotInputSchema = z.object({
@@ -109,15 +111,8 @@ export const applyDraftPlanEndpoint = cropRotationsWrite.build({
     const planInput = await cropRotationDraftPlans.buildPlanInput(input.draftPlanId);
     if (!planInput) throw createHttpError(404, "Draft plan not found");
 
-    try {
-      const result = await cropRotations.planCropRotations(planInput);
-      await cropRotationDraftPlans.deleteDraftPlan(input.draftPlanId);
-      return { result, count: result.length };
-    } catch (err) {
-      if (err instanceof Error && err.message.includes("Overlapping")) {
-        throw createHttpError(409, err.message);
-      }
-      throw err;
-    }
+    const result = await cropRotations.planCropRotations(planInput);
+    await cropRotationDraftPlans.deleteDraftPlan(input.draftPlanId);
+    return { result, count: result.length };
   },
 });

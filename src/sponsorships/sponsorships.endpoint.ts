@@ -11,6 +11,7 @@ const sponsorshipsWrite = permissionFarmEndpoint("commerce", "write");
 import { paymentSchema } from "../payments/payment-schema";
 import { paymentMethodSchema } from "../db/schema";
 import { sponsorshipProgramSchema } from "./sponsorship-programs.endpoint";
+import { isPeriodStart, paidAmountForPeriod, periodContaining, PeriodPayment, utcToday } from "./periods";
 
 export const sponsorshipSchema = z.object({
   id: z.string(),
@@ -51,22 +52,64 @@ const createSponsorshipSchema = z.object({
 
 const updateSponsorshipSchema = createSponsorshipSchema.partial();
 
+export const sponsorshipPaidPeriodSchema = z.object({
+  id: z.string(),
+  farmId: z.string(),
+  sponsorshipId: z.string(),
+  periodStart: ez.dateOut(),
+  notes: z.string().nullable(),
+  createdAt: ez.dateOut(),
+});
+
+const paymentStatusShape = {
+  paidPeriods: z.array(sponsorshipPaidPeriodSchema).describe("Sponsorship years marked as paid by hand"),
+  currentPeriodStart: ez.dateOut().nullable(),
+  currentPeriodEnd: ez.dateOut().nullable(),
+  currentPeriodPaidAmount: z
+    .number()
+    .describe("Sum of payments for the current period, compared against the current program's yearlyCost"),
+  paidCurrentPeriod: z.boolean(),
+  paidThisYear: z.boolean().describe("Deprecated: same value as paidCurrentPeriod"),
+};
+
+// Paid status for the sponsorship year containing today
+function paymentStatus(sponsorship: {
+  startDate: Date;
+  endDate: Date | null;
+  payments: PeriodPayment[];
+  paidPeriods: Array<{ periodStart: Date }>;
+  sponsorshipProgram: { yearlyCost: number };
+}) {
+  const currentPeriod = periodContaining(sponsorship, utcToday());
+  const currentPeriodPaidAmount = currentPeriod ? paidAmountForPeriod(sponsorship.payments, currentPeriod) : 0;
+  // After a program change mid-period, the payments made so far are compared against the new cost
+  const paidCurrentPeriod =
+    currentPeriod !== null &&
+    (sponsorship.paidPeriods.some((paidPeriod) => paidPeriod.periodStart.getTime() === currentPeriod.start.getTime()) ||
+      currentPeriodPaidAmount >= sponsorship.sponsorshipProgram.yearlyCost);
+  return {
+    currentPeriodStart: currentPeriod?.start ?? null,
+    currentPeriodEnd: currentPeriod?.end ?? null,
+    currentPeriodPaidAmount,
+    paidCurrentPeriod,
+    paidThisYear: paidCurrentPeriod,
+  };
+}
+
 export const getSponsorshipByIdEndpoint = sponsorshipsRead.build({
   method: "get",
   input: z.object({ sponsorshipId: z.string() }),
-  output: sponsorshipWithRelationsSchema,
+  output: sponsorshipWithRelationsSchema.extend(paymentStatusShape),
   handler: async ({ input, ctx: { sponsorships } }) => {
     const sponsorship = await sponsorships.getSponsorshipById(input.sponsorshipId);
     if (!sponsorship) {
       throw createHttpError(404, "Sponsorship not found");
     }
-    return sponsorship;
+    return { ...sponsorship, ...paymentStatus(sponsorship) };
   },
 });
 
-const sponsorshipWithPaidFlagSchema = sponsorshipWithRelationsSchema.extend({
-  paidThisYear: z.boolean(),
-});
+const sponsorshipWithPaidFlagSchema = sponsorshipWithRelationsSchema.extend(paymentStatusShape);
 
 export const getFarmSponsorshipsEndpoint = sponsorshipsRead.build({
   method: "get",
@@ -77,14 +120,7 @@ export const getFarmSponsorshipsEndpoint = sponsorshipsRead.build({
   }),
   handler: async ({ input, ctx: { sponsorships, farmId } }) => {
     const rawResult = await sponsorships.getSponsorshipsForFarm(farmId, input.onlyActive);
-    const currentYear = new Date().getFullYear();
-    const result = rawResult.map((sponsorship) => {
-      const paidThisYear =
-        sponsorship.payments
-          .filter((p) => new Date(p.date).getFullYear() === currentYear)
-          .reduce((sum, p) => sum + p.amount, 0) >= sponsorship.sponsorshipProgram.yearlyCost;
-      return { ...sponsorship, paidThisYear };
-    });
+    const result = rawResult.map((sponsorship) => ({ ...sponsorship, ...paymentStatus(sponsorship) }));
     return {
       result,
       count: result.length,
@@ -99,11 +135,12 @@ export const getContactSponsorshipsEndpoint = sponsorshipsRead.build({
     onlyActive: z.boolean().optional().default(true),
   }),
   output: z.object({
-    result: z.array(sponsorshipWithRelationsSchema.omit({ contact: true })),
+    result: z.array(sponsorshipWithRelationsSchema.omit({ contact: true }).extend(paymentStatusShape)),
     count: z.number(),
   }),
   handler: async ({ input, ctx: { sponsorships } }) => {
-    const result = await sponsorships.getSponsorshipsForContact(input.contactId, input.onlyActive);
+    const rawResult = await sponsorships.getSponsorshipsForContact(input.contactId, input.onlyActive);
+    const result = rawResult.map((sponsorship) => ({ ...sponsorship, ...paymentStatus(sponsorship) }));
     return {
       result,
       count: result.length,
@@ -118,11 +155,12 @@ export const getAnimalSponsorshipsEndpoint = sponsorshipsRead.build({
     onlyActive: z.boolean().optional().default(true),
   }),
   output: z.object({
-    result: z.array(sponsorshipWithRelationsSchema.omit({ animal: true })),
+    result: z.array(sponsorshipWithRelationsSchema.omit({ animal: true }).extend(paymentStatusShape)),
     count: z.number(),
   }),
   handler: async ({ input, ctx: { sponsorships } }) => {
-    const result = await sponsorships.getSponsorshipsForAnimal(input.animalId, input.onlyActive);
+    const rawResult = await sponsorships.getSponsorshipsForAnimal(input.animalId, input.onlyActive);
+    const result = rawResult.map((sponsorship) => ({ ...sponsorship, ...paymentStatus(sponsorship) }));
     return {
       result,
       count: result.length,
@@ -185,7 +223,14 @@ const sponsorshipPaymentInputSchema = z.object({
   currency: z.string().default("CHF"),
   method: paymentMethodSchema,
   notes: z.string().optional(),
+  periodStart: ez.dateIn().optional(),
 });
+
+function assertPeriodStart(sponsorship: { startDate: Date; endDate: Date | null }, periodStart: Date | undefined) {
+  if (periodStart && !isPeriodStart(sponsorship, periodStart)) {
+    throw createHttpError(400, "periodStart is not the start of a period of this sponsorship");
+  }
+}
 
 export const createSponsorshipPaymentEndpoint = sponsorshipsWrite.build({
   method: "post",
@@ -194,6 +239,7 @@ export const createSponsorshipPaymentEndpoint = sponsorshipsWrite.build({
   handler: async ({ input, ctx: { sponsorships, payments } }) => {
     const sponsorship = await sponsorships.getSponsorshipById(input.sponsorshipId);
     if (!sponsorship) throw createHttpError(404, "Sponsorship not found");
+    assertPeriodStart(sponsorship, input.periodStart);
     const { sponsorshipId, ...paymentData } = input;
     return payments.createPayment({ ...paymentData, sponsorshipId, contactId: sponsorship.contactId, orderId: null });
   },
@@ -214,7 +260,16 @@ export const updateSponsorshipPaymentEndpoint = sponsorshipsWrite.build({
   method: "patch",
   input: sponsorshipPaymentInputSchema.partial().extend({ sponsorshipId: z.string(), paymentId: z.string() }),
   output: paymentSchema,
-  handler: async ({ input, ctx: { payments } }) => {
+  handler: async ({ input, ctx: { sponsorships, payments } }) => {
+    const existingPayment = await payments.getPaymentById(input.paymentId);
+    if (!existingPayment || existingPayment.sponsorshipId !== input.sponsorshipId) {
+      throw createHttpError(404, "Payment not found");
+    }
+    if (input.periodStart) {
+      const sponsorship = await sponsorships.getSponsorshipById(input.sponsorshipId);
+      if (!sponsorship) throw createHttpError(404, "Sponsorship not found");
+      assertPeriodStart(sponsorship, input.periodStart);
+    }
     const { paymentId, sponsorshipId: _sponsorshipId, ...data } = input;
     return payments.updatePayment(paymentId, data);
   },
@@ -226,6 +281,28 @@ export const deleteSponsorshipPaymentEndpoint = sponsorshipsWrite.build({
   output: z.object({}),
   handler: async ({ input, ctx: { payments } }) => {
     await payments.deletePayment(input.paymentId);
+    return {};
+  },
+});
+
+export const markSponsorshipPeriodPaidEndpoint = sponsorshipsWrite.build({
+  method: "post",
+  input: z.object({ sponsorshipId: z.string(), periodStart: ez.dateIn(), notes: z.string().optional() }),
+  output: sponsorshipPaidPeriodSchema,
+  handler: async ({ input, ctx: { sponsorships } }) => {
+    const sponsorship = await sponsorships.getSponsorshipById(input.sponsorshipId);
+    if (!sponsorship) throw createHttpError(404, "Sponsorship not found");
+    assertPeriodStart(sponsorship, input.periodStart);
+    return sponsorships.markPeriodPaid(input.sponsorshipId, input.periodStart, input.notes);
+  },
+});
+
+export const unmarkSponsorshipPeriodPaidEndpoint = sponsorshipsWrite.build({
+  method: "delete",
+  input: z.object({ sponsorshipId: z.string(), paidPeriodId: z.string() }),
+  output: z.object({}),
+  handler: async ({ input, ctx: { sponsorships } }) => {
+    await sponsorships.unmarkPeriodPaid(input.sponsorshipId, input.paidPeriodId);
     return {};
   },
 });
