@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Full pre-migration safety backup (schema + data) of a remote Postgres database.
 #
-# The connection string is entered interactively (hidden input) rather than read from .env,
-# so a live prod connection string never has to sit uncommented in a file on disk.
+# The connection string comes from PROD_DATABASE_URL (run via scripts/prod-db.sh, which fetches it
+# from your secret store) or is entered interactively (hidden input), never from .env, so a live prod
+# connection string never has to sit in a file on disk.
 set -euo pipefail
 
 echo "This creates a full backup (schema + data) of a remote Postgres database via the Supabase CLI."
-echo "Paste the DB connection string (input hidden), then press enter:"
-read -rs DB_URL
-echo
+# Set when run through scripts/prod-db.sh
+DB_URL="${PROD_DATABASE_URL:-}"
+if [[ -z "$DB_URL" ]]; then
+  echo "Paste the DB connection string (input hidden), then press enter:"
+  read -rs DB_URL
+  echo
+fi
 
 if [[ -z "$DB_URL" ]]; then
   echo "No connection string entered, aborting." >&2
@@ -31,9 +36,10 @@ npx supabase db dump --db-url "$DB_URL" -f "$SCHEMA_FILE"
 
 # federal_farm_plots is a large, static, non-user reference dataset (national parcel registry) —
 # excluded here too, same as the routine `db:backup` script, since it isn't at risk from this
-# migration and just adds size/time.
+# migration and just adds size/time. federal_farm_plots_prev is its previous version, which
+# coltivio-geodienste-sync keeps after each import for a rollback.
 echo "Dumping data to $DATA_FILE ..."
-npx supabase db dump --db-url "$DB_URL" --data-only --exclude=public.federal_farm_plots -f "$DATA_FILE"
+npx supabase db dump --db-url "$DB_URL" --data-only --exclude=public.federal_farm_plots --exclude=public.federal_farm_plots_prev -f "$DATA_FILE"
 
 echo
 echo "Done."
