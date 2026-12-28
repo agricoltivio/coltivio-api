@@ -478,16 +478,28 @@ describe("Plot geometry validation", () => {
 
     // Each new plot covers the east part of its neighbour and ends just below its north edge: 10 cm below
     // (a sliver from a boundary mismatch) and 1 m below (a real strip). The west part stays in both cases.
-    await createPlot(jwt, {
+    const cutSliver = await createPlot(jwt, {
       name: "Cut 10 cm",
       geometry: rectangle(8.0003, 46.9999, 8.0011, 47.001 - metersInLatitude(0.1)),
     });
-    await createPlot(jwt, {
+    const cutStrip = await createPlot(jwt, {
       name: "Cut 1 m",
       geometry: rectangle(8.0103, 46.9999, 8.0111, 47.001 - metersInLatitude(1)),
     });
 
     const db = getAdminDb();
+    // The cleaned neighbours must not reach back into the plots that were cut out of them
+    for (const [neighbourId, cutId] of [
+      [plotWithSliver.id, cutSliver.id],
+      [plotWithStrip.id, cutStrip.id],
+    ]) {
+      const [overlap] = await db.execute<{ area: number }>(sql`
+        select ST_Area(ST_Intersection(
+          (select geometry from ${schema.plots} where id = ${neighbourId}),
+          (select geometry from ${schema.plots} where id = ${cutId}))) as area
+      `);
+      expect(overlap.area).toBeLessThan(1e-12);
+    }
     async function remainingVersusExpected(plotId: string, expected: object) {
       const result = await db.execute<{ remaining: number; expected: number; outside: number; parts: number }>(sql`
         select
