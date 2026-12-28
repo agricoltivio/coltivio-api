@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, isNull, ne, SQL, sql } from "drizzle-orm";
+import { eq, getTableColumns, inArray, isNull, SQL, sql } from "drizzle-orm";
 import createHttpError from "http-errors";
 import escapeRegExp from "lodash/escapeRegExp";
 import {
@@ -126,27 +126,65 @@ const MERGE_GAP_TOLERANCE_METERS = 0.25;
 // Share of a plot a parcel has to cover to give the plot its number when syncing parcel numbers from geo.admin
 const MIN_PARCEL_SHARE = 0.1;
 
-// Cuts the given (already repaired) geometry out of all other active plots it overlaps. The overlapping plots
-// are repaired first, so a plot that was stored invalid does not block saving new ones.
+// Strips narrower than twice this are removed from what remains of a plot after another plot was cut out of it.
+// Boundaries of neighbouring plots and parcels differ by centimetres, so a cut leaves slivers along the shared
+// border (seen: 73 slivers under 25 cm next to one real remaining piece over 1 m wide).
+const CUT_SLIVER_TOLERANCE_METERS = 0.25;
+
+// Plots are stored in EPSG:4326 and the slivers are removed in EPSG:2056. The roundtrip moves points by about a
+// millimetre, so growing back by exactly the tolerance can end just inside the original edges. Growing back a bit
+// further keeps the original edges after clipping (otherwise a cleaned neighbour can reach back into the cut plot).
+const CUT_SLIVER_GROW_BACK_MARGIN_METERS = 0.01;
+
+// Removes strips narrower than twice the tolerance (shrink, then grow back by the same distance) in the Swiss
+// projection. Mitred joins keep the corners of the remaining parts sharp; growing back with them can overshoot the
+// original outline a little at corners, so the result is clipped to the geometry it came from and never grows into
+// the plot that was cut out.
+function withoutSlivers(geometry: SQL): SQL {
+  return sql`ST_Intersection(
+    ${geometry},
+    ST_Transform(
+      ST_Buffer(
+        ST_Buffer(ST_Transform(${geometry}, 2056), ${-CUT_SLIVER_TOLERANCE_METERS}, 'join=mitre'),
+        ${CUT_SLIVER_TOLERANCE_METERS + CUT_SLIVER_GROW_BACK_MARGIN_METERS},
+        'join=mitre'
+      ),
+      4326
+    )
+  )`;
+}
+
+// Cuts the given (already repaired) geometry out of all other active plots it overlaps, without the slivers the
+// cut leaves along the border. The overlapping plots are repaired first, so a plot that was stored invalid does
+// not block saving new ones.
 // Plots that only share a border are left alone: cutting changes nothing there, but the repair would rewrite
 // them (e.g. join the parts of an old merged plot) and replace their size.
 async function cutOutOfOverlappingPlots(tx: Transaction, plotId: string, geometry: string) {
-  const repairedPlotGeometry = repairedMultiPolygon(sql`${plots.geometry}`);
-  const remainingGeometry = sql`ST_Difference(${repairedPlotGeometry}, ${geometry})`;
-  await tx
-    .update(plots)
-    .set({
-      geometry: repairedMultiPolygon(remainingGeometry),
-      size: areaSquareMeters(remainingGeometry),
-    })
-    .where(
-      and(
-        ne(plots.id, plotId),
-        isNull(plots.archivedAt),
-        sql`ST_Intersects(${plots.geometry}, ${geometry})`,
-        sql`NOT ST_Touches(${repairedPlotGeometry}, ${geometry})`
-      )
-    );
+  // Each step is materialized, so every geometry operation runs once per overlapping plot (inlined, Postgres would
+  // repeat them wherever a step's result is used more than once)
+  await tx.execute(sql`
+    with overlapping as materialized (
+      select ${plots.id} as id, ${repairedMultiPolygon(sql`${plots.geometry}`)} as geometry
+      from ${plots}
+      where ${plots.id} <> ${plotId}
+        and ${plots.archivedAt} is null
+        and ST_Intersects(${plots.geometry}, ${geometry})
+    ),
+    remaining as materialized (
+      select id, ST_Difference(geometry, ${geometry}) as geometry
+      from overlapping
+      where not ST_Touches(geometry, ${geometry})
+    ),
+    cleaned as materialized (
+      select id, ${repairedMultiPolygon(withoutSlivers(sql`remaining.geometry`))} as geometry
+      from remaining
+    )
+    update ${plots}
+    set ${sql.identifier(plots.geometry.name)} = cleaned.geometry,
+      ${sql.identifier(plots.size.name)} = ${areaSquareMeters(sql`cleaned.geometry`)}
+    from cleaned
+    where ${plots.id} = cleaned.id
+  `);
 }
 
 // Copies the crop rotation covering today of a plot to other plots (split, merge), so they keep growing the same crop
