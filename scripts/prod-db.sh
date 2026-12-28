@@ -19,7 +19,8 @@ if [[ -n "${PROD_DB_URL_COMMAND:-}" ]]; then
   PROD_DATABASE_URL=$(bash -c "$PROD_DB_URL_COMMAND")
 else
   echo "Paste the prod DB connection string (input hidden), then press enter:" >&2
-  read -rs PROD_DATABASE_URL
+  # From the terminal, so SQL piped into this script still reaches psql
+  read -rs PROD_DATABASE_URL </dev/tty
   echo >&2
 fi
 

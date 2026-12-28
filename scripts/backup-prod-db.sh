@@ -36,9 +36,10 @@ npx supabase db dump --db-url "$DB_URL" -f "$SCHEMA_FILE"
 
 # federal_farm_plots is a large, static, non-user reference dataset (national parcel registry) —
 # excluded here too, same as the routine `db:backup` script, since it isn't at risk from this
-# migration and just adds size/time.
+# migration and just adds size/time. federal_farm_plots_prev is its previous version, which
+# coltivio-geodienste-sync keeps after each import for a rollback.
 echo "Dumping data to $DATA_FILE ..."
-npx supabase db dump --db-url "$DB_URL" --data-only --exclude=public.federal_farm_plots -f "$DATA_FILE"
+npx supabase db dump --db-url "$DB_URL" --data-only --exclude=public.federal_farm_plots --exclude=public.federal_farm_plots_prev -f "$DATA_FILE"
 
 echo
 echo "Done."
