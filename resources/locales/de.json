@@ -275,7 +275,8 @@
     "horse": "Pferde",
     "donkey": "Esel",
     "pig": "Schweine",
-    "deer": "Hirsche"
+    "deer": "Hirsche",
+    "chicken": "Hühner"
   },
   "treatment_report": {
     "file_name": "Behandlungsjournal {{fromDate}} - {{toDate}}",

@@ -122,6 +122,7 @@ export const animalKeyMapping: Record<AnimalType, AnimalKeyRule[]> = {
   ],
   deer: [],
   pig: [],
+  chicken: [],
 };
 
 type CategoryAnimal = {

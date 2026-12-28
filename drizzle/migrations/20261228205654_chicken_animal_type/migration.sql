@@ -1,0 +1,1 @@
+ALTER TYPE "animal_type" ADD VALUE 'chicken';

@@ -3,7 +3,7 @@ import { farmEndpointFactory } from "../endpoint-factory";
 import { multiPolygonSchema } from "../db/schema";
 import { FieldEventType, fieldEventTypeSchema } from "./dashboard";
 
-const animalTypeSchema = z.enum(["goat", "sheep", "cow", "horse", "donkey", "pig", "deer"]);
+const animalTypeSchema = z.enum(["goat", "sheep", "cow", "horse", "donkey", "pig", "deer", "chicken"]);
 
 const animalSexSchema = z.enum(["male", "female"]);
 

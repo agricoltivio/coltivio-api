@@ -275,7 +275,8 @@
     "horse": "Cavalli",
     "donkey": "Asini",
     "pig": "Suini",
-    "deer": "Cervi"
+    "deer": "Cervi",
+    "chicken": "Galline"
   },
   "treatment_report": {
     "file_name": "Registro trattamenti {{fromDate}} - {{toDate}}",

@@ -275,7 +275,8 @@
     "horse": "Horses",
     "donkey": "Donkeys",
     "pig": "Pigs",
-    "deer": "Deer"
+    "deer": "Deer",
+    "chicken": "Chickens"
   },
   "treatment_report": {
     "file_name": "Treatment journal {{fromDate}} - {{toDate}}",

@@ -9,4 +9,6 @@ export const DEFAULT_GESTATION_DAYS: Record<AnimalType, number> = {
   donkey: 370,
   pig: 115,
   deer: 230,
+  // Incubation of the eggs
+  chicken: 21,
 };

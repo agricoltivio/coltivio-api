@@ -89,6 +89,21 @@ describe("Animals CRUD", () => {
     expect(body.data.result[0].type).toBe("cow");
   });
 
+  it("creates chickens and filters by the chicken type", async () => {
+    const { jwt } = await createUserWithFarm();
+    const chicken = await createAnimal(jwt, { name: "Henne", type: "chicken", usage: "other" });
+    await createAnimal(jwt, { name: "Goat1", type: "goat" });
+    expect(chicken.type).toBe("chicken");
+
+    const res = await request("GET", "/v1/animals?animalTypes=chicken", undefined, jwt);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: { result: Array<{ name: string; type: string }>; count: number };
+    };
+    expect(body.data.count).toBe(1);
+    expect(body.data.result[0]).toMatchObject({ name: "Henne", type: "chicken" });
+  });
+
   it("filters animals by multiple types", async () => {
     const { jwt } = await createUserWithFarm();
     await createAnimal(jwt, { name: "Cow1", type: "cow" });

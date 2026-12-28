@@ -1064,7 +1064,7 @@ export const fertilizerUnit = pgEnum("fertilizer_unit", ["l", "kg", "dt", "t", "
 
 export const animalSex = pgEnum("animal_sex", ["male", "female"]);
 
-export const animalType = pgEnum("animal_type", ["goat", "sheep", "cow", "horse", "donkey", "pig", "deer"]);
+export const animalType = pgEnum("animal_type", ["goat", "sheep", "cow", "horse", "donkey", "pig", "deer", "chicken"]);
 
 export const deathReason = pgEnum("death_reason", ["died", "slaughtered"]);
 
