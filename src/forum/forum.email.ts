@@ -15,8 +15,9 @@ export type ForumEmailParams = {
   kind: "new_thread" | "reply";
   authorName: string | null;
   threadTitle: string;
-  // Markdown body of the new thread or reply
-  body: string;
+  // The new thread's or reply's body, rendered once for all recipients by markdownToEmailHtml / markdownToPlainText
+  bodyHtml: string;
+  bodyText: string;
   threadUrl: string;
   reason: ForumNotificationReason;
 };
@@ -47,6 +48,10 @@ const BLOCK_STYLES: Record<string, string> = {
   hr: `border:none;border-top:1px solid ${BRAND.border};margin:16px 0;`,
 };
 
+// Inside a quote the paragraphs take the quote's muted colour
+const QUOTE_PARAGRAPH_STYLE = `margin:0 0 12px;font-size:14px;color:${BRAND.muted};line-height:1.7;`;
+// Width of the body box in the mail layout (560 - 2 * 40 content padding - 2 * 20 box padding - borders)
+const MAX_IMAGE_WIDTH_PX = 438;
 const NESTED_LIST_STYLE = "margin:4px 0 0;padding-left:22px;";
 const CODE_BLOCK_STYLE = `margin:0 0 12px;padding:12px;background:${BRAND.white};border:1px solid ${BRAND.border};border-radius:4px;font-family:Menlo,Consolas,monospace;font-size:13px;line-height:1.5;color:${BRAND.text};white-space:pre-wrap;word-break:break-word;`;
 
@@ -56,36 +61,57 @@ const renderCodeBlock = (tokens: Token[], index: number) =>
 markdownParser.renderer.rules.fence = renderCodeBlock;
 markdownParser.renderer.rules.code_block = renderCodeBlock;
 
-// Images in posts are validated on save to be our own uploads; still only https sources are rendered
+// Images in posts are validated on save to be our own uploads; still only https sources are rendered.
+// The width attribute (set in markdownToEmailHtml) is for Outlook on Windows, which ignores CSS max-width on <img>.
 markdownParser.renderer.rules.image = (tokens, index) => {
   const token = tokens[index];
   const source = String(token.attrGet("src") ?? "");
   if (!source.startsWith("https://")) return "";
   const altText = token.children ? token.children.map((child) => child.content).join("") : token.content;
-  return `<img src="${escapeHtml(source)}" alt="${escapeHtml(altText)}" style="display:block;max-width:100%;height:auto;border-radius:4px;margin:4px 0;border:0;">`;
+  const width = token.attrGet("width");
+  const widthAttribute = width ? ` width="${escapeHtml(String(width))}"` : "";
+  return `<img src="${escapeHtml(source)}" alt="${escapeHtml(altText)}"${widthAttribute} style="display:block;max-width:100%;height:auto;border-radius:4px;margin:4px 0;border:0;">`;
 };
 
-// The body as email-safe HTML: every element gets inline styles, links open the target in a new tab
-export function markdownToEmailHtml(markdown: string): string {
+// The body as email-safe HTML: every element gets inline styles, links open the target in a new tab.
+// imageWidthsByUrl: intrinsic widths of the post's uploaded images, images wider than the mail are scaled down to it.
+export function markdownToEmailHtml(markdown: string, imageWidthsByUrl: Map<string, number> = new Map()): string {
   const tokens = markdownParser.parse(markdown, {});
   let listDepth = 0;
+  let blockquoteDepth = 0;
   const styleTokens = (list: Token[]) => {
     for (const token of list) {
       const isListTag = token.tag === "ul" || token.tag === "ol";
       if (isListTag && token.nesting === -1) listDepth--;
+      if (token.type === "blockquote_open") blockquoteDepth++;
+      if (token.type === "blockquote_close") blockquoteDepth--;
       if (isListTag && token.nesting === 1) {
         // A list inside a list item sits right below its item, without the paragraph gap
         token.attrSet("style", listDepth > 0 ? NESTED_LIST_STYLE : BLOCK_STYLES[token.tag]);
         listDepth++;
+      } else if (token.type === "paragraph_open" && blockquoteDepth > 0) {
+        token.attrSet("style", QUOTE_PARAGRAPH_STYLE);
       } else if (token.nesting !== -1 && BLOCK_STYLES[token.tag]) {
-        token.attrSet("style", BLOCK_STYLES[token.tag]);
+        // Keep the text-align markdown-it sets on cells of centred or right-aligned table columns
+        const existingStyle = token.attrGet("style");
+        token.attrSet("style", BLOCK_STYLES[token.tag] + (existingStyle ? `${existingStyle};` : ""));
       }
       if (token.type === "link_open") token.attrSet("target", "_blank");
+      if (token.type === "image") {
+        const intrinsicWidth = imageWidthsByUrl.get(String(token.attrGet("src") ?? ""));
+        if (intrinsicWidth) token.attrSet("width", String(Math.min(intrinsicWidth, MAX_IMAGE_WIDTH_PX)));
+      }
       if (token.children) styleTokens(token.children);
     }
   };
   styleTokens(tokens);
-  return markdownParser.renderer.render(tokens, markdownParser.options, {}).trim();
+  return (
+    markdownParser.renderer
+      .render(tokens, markdownParser.options, {})
+      // A paragraph left empty, e.g. by a dropped non-https image
+      .replace(/<p style="[^"]*"><\/p>\n?/g, "")
+      .trim()
+  );
 }
 
 // The full text of a Markdown body without its syntax, for the text/plain part: entities decoded (the editor writes
@@ -95,10 +121,16 @@ export function markdownToPlainText(markdown: string): string {
   const parts: string[] = [];
   const orderedListCounters: number[] = [];
   const listDepth = { value: 0 };
-  const openLinks: Token[] = [];
+  // Each open link with the index in parts where its text starts
+  const openLinks: { token: Token; textStart: number }[] = [];
   const collect = (tokens: Token[]) => {
     for (const [tokenIndex, token] of tokens.entries()) {
-      if (token.type === "image") continue;
+      if (token.type === "image") {
+        // Image-only posts would otherwise have an empty text part; the alt text says what was there
+        const altText = (token.children ?? []).map((child) => child.content).join("");
+        if (altText) parts.push(`[${altText}]`);
+        continue;
+      }
       switch (token.type) {
         case "text":
         case "code_inline":
@@ -138,13 +170,14 @@ export function markdownToPlainText(markdown: string): string {
           break;
         }
         case "link_open":
-          openLinks.push(token);
+          openLinks.push({ token, textStart: parts.length });
           break;
         case "link_close": {
-          // Show the target unless the link text already is the URL (<https://...> autolinks)
-          const linkOpen = openLinks.pop();
-          const href = linkOpen?.attrGet("href");
-          if (href && linkOpen?.markup !== "autolink") parts.push(` (${href})`);
+          // Show the target unless the link text already is the URL (autolinks, or [url](url) from the editor)
+          const openLink = openLinks.pop();
+          const href = openLink ? String(openLink.token.attrGet("href") ?? "") : "";
+          const linkText = openLink ? parts.slice(openLink.textStart).join("").trim() : "";
+          if (href && linkText !== href && `mailto:${linkText}` !== href) parts.push(` (${href})`);
           break;
         }
         case "paragraph_close":
@@ -178,7 +211,7 @@ export function markdownToPlainText(markdown: string): string {
 }
 
 export async function sendForumNotificationEmail(params: ForumEmailParams): Promise<void> {
-  const { email, fullName, locale, kind, authorName, threadTitle, body, threadUrl, reason } = params;
+  const { email, fullName, locale, kind, authorName, threadTitle, bodyHtml, bodyText, threadUrl, reason } = params;
   const t = i18next.getFixedT(locale);
 
   // Raw values here; the HTML variant escapes once via escapeHtml, the text variant must stay unescaped
@@ -186,8 +219,6 @@ export async function sendForumNotificationEmail(params: ForumEmailParams): Prom
   const subject = t(`forum_email.${kind}_subject`, { title: threadTitle, ...raw });
   const intro = t(`forum_email.${kind}_intro`, { author: authorName || t("forum_email.unknown_author"), ...raw });
   const reasonText = t(`forum_email.reason_${reason}`);
-  const bodyHtml = markdownToEmailHtml(body);
-  const bodyText = markdownToPlainText(body);
 
   const html = baseLayout(
     t("forum_email.subtitle"),

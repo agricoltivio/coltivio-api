@@ -8,16 +8,28 @@ describe("markdownToPlainText", () => {
     );
   });
 
-  test("drops Markdown syntax and images, keeps raw HTML as text, lists and link targets", () => {
+  test("drops Markdown syntax, keeps image alt text, raw HTML as text, lists and link targets", () => {
     expect(
       markdownToPlainText(
         "## Frage\n\n**Wann** mähen? Siehe [Wiki](https://example.com) ![Weide](https://x/y.webp)\n\n- eins\n- zwei <b>x</b>\n\n1. erst\n2. dann"
       )
-    ).toBe("Frage\n\nWann mähen? Siehe Wiki (https://example.com)\n\n- eins\n- zwei <b>x</b>\n\n1. erst\n2. dann");
+    ).toBe(
+      "Frage\n\nWann mähen? Siehe Wiki (https://example.com) [Weide]\n\n- eins\n- zwei <b>x</b>\n\n1. erst\n2. dann"
+    );
   });
 
   test("keeps words whole around emphasis", () => {
     expect(markdownToPlainText("**Bio**dünger")).toBe("Biodünger");
+  });
+
+  test("does not repeat a link target that equals the link text", () => {
+    expect(markdownToPlainText("[https://example.com](https://example.com) <https://x.ch>")).toBe(
+      "https://example.com https://x.ch"
+    );
+  });
+
+  test("keeps the alt text of images", () => {
+    expect(markdownToPlainText("![Weide im Mai](https://x/y.webp)")).toBe("[Weide im Mai]");
   });
 
   test("separates table cells with a pipe", () => {
@@ -59,6 +71,31 @@ describe("markdownToEmailHtml", () => {
 
   test("nested lists have no paragraph gap", () => {
     expect(markdownToEmailHtml("- a\n  - b")).toContain('<ul style="margin:4px 0 0;padding-left:22px;">');
+  });
+
+  test("quote paragraphs take the muted colour", () => {
+    const html = markdownToEmailHtml("> Zitat");
+    const paragraphStyle = html.match(/<p style="([^"]+)">Zitat/)?.[1] ?? "";
+    expect(paragraphStyle).toContain("color:#5f6b6d");
+  });
+
+  test("keeps table column alignment", () => {
+    const html = markdownToEmailHtml("| A | B |\n| :-: | --: |\n| 1 | 2 |");
+    expect(html).toMatch(/<td style="[^"]*text-align:center;?">1<\/td>/);
+    expect(html).toMatch(/<td style="[^"]*text-align:right;?">2<\/td>/);
+  });
+
+  test("gives uploaded images a width attribute, capped at the mail width", () => {
+    const widths = new Map([
+      ["https://x/big.webp", 2000],
+      ["https://x/small.webp", 200],
+    ]);
+    expect(markdownToEmailHtml("![a](https://x/big.webp)", widths)).toContain('width="438"');
+    expect(markdownToEmailHtml("![a](https://x/small.webp)", widths)).toContain('width="200"');
+  });
+
+  test("a post with only a non-https image renders empty", () => {
+    expect(markdownToEmailHtml("![a](http://x/y.webp)")).toBe("");
   });
 
   test("renders https images only", () => {
