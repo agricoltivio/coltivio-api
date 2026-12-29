@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { adminDrizzle, adminOnlyDb } from "../db/db";
 import { forumModerators, forumThreadSubscriptions, profiles } from "../db/schema";
 import { membershipApi } from "../membership/membership";
-import { ForumNotificationReason, sendForumNotificationEmail, toExcerpt } from "./forum.email";
+import { ForumNotificationReason, sendForumNotificationEmail } from "./forum.email";
 import type { ForumReplyWithCreator, ForumThreadWithCreator } from "./forum";
 
 const APP_URL = process.env.APP_URL ?? "https://app.coltivio.ch";
@@ -71,7 +71,7 @@ async function sendToAll(
         kind: params.kind,
         authorName: params.authorName,
         threadTitle: params.thread.title,
-        excerpt: toExcerpt(params.body),
+        body: params.body,
         threadUrl: `${APP_URL}/treffpunkt/${params.thread.id}`,
         reason: recipient.reason,
       })

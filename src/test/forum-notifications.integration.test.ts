@@ -48,8 +48,12 @@ afterEach(() => {
 
 type TestUser = { jwt: string; userId: string };
 
-async function postThread(author: TestUser, title = "Hello World"): Promise<ForumThreadWithCreator> {
-  const res = await request("POST", "/v1/forum/threads", { title, body: "My first post", type: "general" }, author.jwt);
+async function postThread(
+  author: TestUser,
+  title = "Hello World",
+  body = "My first post"
+): Promise<ForumThreadWithCreator> {
+  const res = await request("POST", "/v1/forum/threads", { title, body, type: "general" }, author.jwt);
   expect(res.status).toBe(200);
   const thread = ((await res.json()) as { data: ForumThreadWithCreator }).data;
   await notifyNewThread(thread, author.userId);
@@ -109,6 +113,22 @@ describe("Forum notifications — new thread", () => {
     expect(mail.htmlContent).toContain("Need help &amp; advice");
     expect(mail.textContent).toContain("Need help & advice");
     expect(mail.textContent).toContain("weil du den Treffpunkt moderierst");
+  });
+
+  it("sends the full body, formatted", async () => {
+    const mod = await createUserWithPaidMembership("mod@test.com");
+    await makeModerator(mod.userId);
+    const author = await createUserWithPaidMembership("author@test.com");
+    const longParagraph = "Wort ".repeat(120).trim();
+
+    await postThread(author, "Formatted", `## Frage\n\n**Wann** mähen?\n\n- eins\n- zwei\n\n${longParagraph}`);
+
+    const mail = mailFor("mod@test.com");
+    expect(mail.htmlContent).toMatch(/<h2 style="[^"]+">Frage<\/h2>/);
+    expect(mail.htmlContent).toContain("<strong>Wann</strong>");
+    expect(mail.htmlContent).toMatch(/<li style="[^"]+">zwei<\/li>/);
+    expect(mail.htmlContent).toContain(longParagraph);
+    expect(mail.textContent).toContain("Frage\n\nWann mähen?\n\n- eins\n- zwei\n\n" + longParagraph);
   });
 
   it("does not notify a moderator about their own thread", async () => {
