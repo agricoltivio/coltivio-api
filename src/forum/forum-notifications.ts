@@ -1,9 +1,15 @@
 import { captureException } from "@sentry/node";
 import { and, eq } from "drizzle-orm";
 import { adminDrizzle, adminOnlyDb } from "../db/db";
-import { forumModerators, forumThreadSubscriptions, profiles } from "../db/schema";
+import { forumImages, forumModerators, forumThreadSubscriptions, profiles } from "../db/schema";
 import { membershipApi } from "../membership/membership";
-import { ForumNotificationReason, sendForumNotificationEmail, toExcerpt } from "./forum.email";
+import {
+  ForumNotificationReason,
+  markdownToEmailHtml,
+  markdownToPlainText,
+  sendForumNotificationEmail,
+} from "./forum.email";
+import { ForumPost, forumImagePublicUrl } from "./forum-images";
 import type { ForumReplyWithCreator, ForumThreadWithCreator } from "./forum";
 
 const APP_URL = process.env.APP_URL ?? "https://app.coltivio.ch";
@@ -60,8 +66,27 @@ async function collectRecipients(threadId: string | null, actorId: string): Prom
 
 async function sendToAll(
   recipients: Recipient[],
-  params: { kind: "new_thread" | "reply"; authorName: string | null; thread: ForumThreadWithCreator; body: string }
+  params: {
+    kind: "new_thread" | "reply";
+    authorName: string | null;
+    thread: ForumThreadWithCreator;
+    post: ForumPost;
+    body: string;
+  }
 ): Promise<void> {
+  if (recipients.length === 0) return;
+
+  // Widths of the post's uploaded images, so the mail can give them a width attribute (Outlook ignores max-width)
+  const postImages = await adminDrizzle
+    .select({ storagePath: forumImages.storagePath, width: forumImages.width })
+    .from(forumImages)
+    .where(eq(params.post.kind === "thread" ? forumImages.threadId : forumImages.replyId, params.post.id));
+  const imageWidthsByUrl = new Map(postImages.map((image) => [forumImagePublicUrl(image.storagePath), image.width]));
+
+  // The body doesn't depend on the recipient's locale, render it once
+  const bodyHtml = markdownToEmailHtml(params.body, imageWidthsByUrl);
+  const bodyText = markdownToPlainText(params.body);
+
   const results = await Promise.allSettled(
     recipients.map((recipient) =>
       sendForumNotificationEmail({
@@ -71,7 +96,8 @@ async function sendToAll(
         kind: params.kind,
         authorName: params.authorName,
         threadTitle: params.thread.title,
-        excerpt: toExcerpt(params.body),
+        bodyHtml,
+        bodyText,
         threadUrl: `${APP_URL}/treffpunkt/${params.thread.id}`,
         reason: recipient.reason,
       })
@@ -88,6 +114,7 @@ export async function notifyNewThread(thread: ForumThreadWithCreator, actorId: s
     kind: "new_thread",
     authorName: thread.creator?.fullName ?? null,
     thread,
+    post: { kind: "thread", id: thread.id },
     body: thread.body,
   });
 }
@@ -102,6 +129,7 @@ export async function notifyNewReply(
     kind: "reply",
     authorName: reply.creator?.fullName ?? null,
     thread,
+    post: { kind: "reply", id: reply.id },
     body: reply.body,
   });
 }
