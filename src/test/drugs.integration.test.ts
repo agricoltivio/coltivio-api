@@ -77,6 +77,20 @@ describe("Drugs CRUD", () => {
     expect(dbDrug!.notes).toBe("Handle with care");
   });
 
+  it("updates where the drug was received from", async () => {
+    const { jwt } = await createUserWithFarm();
+    const drug = await createDrug(jwt, { name: "SupplierDrug" });
+
+    const res = await request("PATCH", `/v1/drugs/byId/${drug.id}`, { receivedFrom: "Tierarztpraxis Muster" }, jwt);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: { receivedFrom: string } }).data.receivedFrom).toBe("Tierarztpraxis Muster");
+
+    const db = getAdminDb();
+    const dbDrug = await db.query.drugs.findFirst({ where: { id: drug.id } });
+    expect(dbDrug!.receivedFrom).toBe("Tierarztpraxis Muster");
+    expect(dbDrug!.name).toBe("SupplierDrug");
+  });
+
   it("deletes a drug", async () => {
     const { jwt } = await createUserWithFarm();
     const drug = await createDrug(jwt);

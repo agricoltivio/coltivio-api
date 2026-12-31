@@ -50,6 +50,7 @@ const createDrugSchema = z.object({
 
 const updateDrugSchema = z.object({
   name: z.string().min(1).optional(),
+  receivedFrom: z.string().optional(),
   isAntibiotic: z.boolean().optional(),
   criticalAntibiotic: z.boolean().optional(),
   notes: z.string().optional(),
