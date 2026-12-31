@@ -170,6 +170,25 @@ describe("Treatment effective dose", () => {
     ]);
   });
 
+  it("computes the effective amount for doses per 10 kg", async () => {
+    const { jwt } = await createUserWithFarm();
+    const animal = await createAnimal(jwt);
+    await addWeight(jwt, animal.id, "2025-01-01", 65);
+
+    const treatment = await createTreatment(jwt, [animal.id], {
+      drugDoseValue: 1.5,
+      drugDoseUnit: "ml",
+      drugDosePerUnit: "ten_kg",
+      startDate: "2025-04-01",
+      endDate: "2025-04-03",
+    });
+
+    // 1.5 ml per 10 kg for 65 kg = 9.75 ml
+    expect(await getTreatmentDoses(jwt, treatment.id)).toEqual([
+      { animalId: animal.id, animalWeightKg: 65, effectiveDoseValue: 9.75 },
+    ]);
+  });
+
   it("accepts per 100 kg as dose unit of a drug definition", async () => {
     const { jwt } = await createUserWithFarm();
     const res = await request(

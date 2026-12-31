@@ -85,9 +85,11 @@ async function resolveAnimalDoses(
     if (storedDose && !doseFieldsChanged && storedDose.animalWeightKg === animalWeightKg) {
       return { animalId, animalWeightKg, effectiveDoseValue: storedDose.effectiveDoseValue };
     }
-    // Weight-based doses: per kg or per 100 kg of body weight
-    const weightDivisor =
-      doseFields.drugDosePerUnit === "kg" ? 1 : doseFields.drugDosePerUnit === "hundred_kg" ? 100 : null;
+    // Weight-based doses: per kg, 10 kg or 100 kg of body weight
+    const weightDivisorByDosePerUnit: Partial<Record<string, number>> = { kg: 1, ten_kg: 10, hundred_kg: 100 };
+    const weightDivisor = doseFields.drugDosePerUnit
+      ? (weightDivisorByDosePerUnit[doseFields.drugDosePerUnit] ?? null)
+      : null;
     const computedEffectiveDoseValue =
       weightDivisor !== null && doseFields.drugDoseValue != null && animalWeightKg != null
         ? Math.round(((doseFields.drugDoseValue * animalWeightKg) / weightDivisor) * 1000) / 1000
