@@ -1,0 +1,1 @@
+ALTER TYPE "dose_per_unit" ADD VALUE 'ten_kg' BEFORE 'hundred_kg';

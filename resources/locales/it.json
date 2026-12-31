@@ -316,6 +316,8 @@
   },
   "drug_dose_per_units": {
     "kg": "kg",
+    "ten_kg": "10 kg",
+    "hundred_kg": "100 kg",
     "animal": "Animale",
     "day": "Giorno",
     "total_amount": "Quantità totale"

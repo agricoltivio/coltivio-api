@@ -151,6 +151,72 @@ describe("Treatment effective dose", () => {
     ]);
   });
 
+  it("computes the effective amount for doses per 100 kg", async () => {
+    const { jwt } = await createUserWithFarm();
+    const animal = await createAnimal(jwt);
+    await addWeight(jwt, animal.id, "2025-01-01", 650);
+
+    const treatment = await createTreatment(jwt, [animal.id], {
+      drugDoseValue: 4,
+      drugDoseUnit: "ml",
+      drugDosePerUnit: "hundred_kg",
+      startDate: "2025-04-01",
+      endDate: "2025-04-03",
+    });
+
+    // 4 ml per 100 kg for 650 kg = 26 ml
+    expect(await getTreatmentDoses(jwt, treatment.id)).toEqual([
+      { animalId: animal.id, animalWeightKg: 650, effectiveDoseValue: 26 },
+    ]);
+  });
+
+  it("computes the effective amount for doses per 10 kg", async () => {
+    const { jwt } = await createUserWithFarm();
+    const animal = await createAnimal(jwt);
+    await addWeight(jwt, animal.id, "2025-01-01", 65);
+
+    const treatment = await createTreatment(jwt, [animal.id], {
+      drugDoseValue: 1.5,
+      drugDoseUnit: "ml",
+      drugDosePerUnit: "ten_kg",
+      startDate: "2025-04-01",
+      endDate: "2025-04-03",
+    });
+
+    // 1.5 ml per 10 kg for 65 kg = 9.75 ml
+    expect(await getTreatmentDoses(jwt, treatment.id)).toEqual([
+      { animalId: animal.id, animalWeightKg: 65, effectiveDoseValue: 9.75 },
+    ]);
+  });
+
+  it("accepts per 100 kg as dose unit of a drug definition", async () => {
+    const { jwt } = await createUserWithFarm();
+    const res = await request(
+      "POST",
+      "/v1/drugs",
+      {
+        name: "Per100",
+        criticalAntibiotic: false,
+        receivedFrom: "Vet",
+        drugTreatment: [
+          {
+            animalType: "cow",
+            doseValue: 4,
+            doseUnit: "ml",
+            dosePerUnit: "hundred_kg",
+            milkWaitingDays: 1,
+            meatWaitingDays: 2,
+            organsWaitingDays: 2,
+          },
+        ],
+      },
+      jwt
+    );
+    expect(res.status).toBe(200);
+    const drug = ((await res.json()) as { data: { drugTreatment: { dosePerUnit: string }[] } }).data;
+    expect(drug.drugTreatment[0].dosePerUnit).toBe("hundred_kg");
+  });
+
   it("stores weights and amounts exactly as sent once the client sends weights", async () => {
     const { jwt } = await createUserWithFarm();
     const animal = await createAnimal(jwt);
