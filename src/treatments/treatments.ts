@@ -85,9 +85,12 @@ async function resolveAnimalDoses(
     if (storedDose && !doseFieldsChanged && storedDose.animalWeightKg === animalWeightKg) {
       return { animalId, animalWeightKg, effectiveDoseValue: storedDose.effectiveDoseValue };
     }
+    // Weight-based doses: per kg or per 100 kg of body weight
+    const weightDivisor =
+      doseFields.drugDosePerUnit === "kg" ? 1 : doseFields.drugDosePerUnit === "hundred_kg" ? 100 : null;
     const computedEffectiveDoseValue =
-      doseFields.drugDosePerUnit === "kg" && doseFields.drugDoseValue != null && animalWeightKg != null
-        ? Math.round(doseFields.drugDoseValue * animalWeightKg * 1000) / 1000
+      weightDivisor !== null && doseFields.drugDoseValue != null && animalWeightKg != null
+        ? Math.round(((doseFields.drugDoseValue * animalWeightKg) / weightDivisor) * 1000) / 1000
         : null;
     return { animalId, animalWeightKg, effectiveDoseValue: computedEffectiveDoseValue };
   });

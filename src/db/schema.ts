@@ -2031,7 +2031,8 @@ export const drugDoseUnit = pgEnum("drug_dose_unit", [
   "drop",
 ]);
 
-export const drugDosePerUnit = pgEnum("dose_per_unit", ["kg", "animal", "day", "total_amount"]);
+// hundred_kg: per 100 kg body weight, common for cattle
+export const drugDosePerUnit = pgEnum("dose_per_unit", ["kg", "hundred_kg", "animal", "day", "total_amount"]);
 
 export const drugTreatment = pgTable.withRLS(
   "drug_treatment",
