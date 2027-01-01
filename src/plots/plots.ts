@@ -39,6 +39,7 @@ import {
 } from "./create-plots-with-crops";
 import { repairedMultiPolygon } from "./plot-geometry";
 import { isKnownUsageCode } from "../crops/codeToCropsMapper";
+import { todayUtcDay } from "../animals/animals";
 
 export type SplitPlotInput = {
   geometry: MultiPolygon;
@@ -191,7 +192,8 @@ async function cutOutOfOverlappingPlots(tx: Transaction, plotId: string, geometr
 // and keep its usage code. The copy starts at the current occurrence and keeps the recurrence. Returns false if the
 // plot has no rotation covering today.
 async function copyActiveRotation(tx: Transaction, fromPlotId: string, toPlotIds: string[]): Promise<boolean> {
-  const today = new Date();
+  // Date-only columns: today as a day, else a rotation drops out on its last day once midnight has passed
+  const today = todayUtcDay();
   const rotations = await tx.query.cropRotations.findMany({
     where: { plotId: fromPlotId },
     with: { recurrence: true, crop: { with: { family: true } } },
@@ -506,7 +508,8 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
 
     async getPlotById(id: string): Promise<Plot | undefined> {
       return rlsDb.rls(async (tx) => {
-        const today = new Date();
+        // Date-only columns: today as a day, else a rotation drops out on its last day once midnight has passed
+        const today = todayUtcDay();
         const plot = await tx.query.plots.findFirst({
           where: { id },
           with: {
@@ -547,7 +550,8 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
 
     async getPlotsForFarm(farmId: string, includeArchived: boolean = false): Promise<Plot[]> {
       return rlsDb.rls(async (tx) => {
-        const today = new Date();
+        // Date-only columns: today as a day, else a rotation drops out on its last day once midnight has passed
+        const today = todayUtcDay();
         const plots = await tx.query.plots.findMany({
           where: includeArchived ? { farmId } : { farmId, archivedAt: { isNull: true } },
           orderBy: (plots, { asc }) => [asc(plots.name), asc(plots.localId)],
@@ -616,7 +620,8 @@ export function plotsApi(rlsDb: RlsDb, t: TFunction) {
         // the rotation covering today, or without one into a new current-year rotation like on plot create (only if
         // that doesn't overlap a rotation of the plot, otherwise the code is dropped as before).
         if (usage !== undefined) {
-          const today = new Date();
+          // Date-only columns: today as a day, else a rotation drops out on its last day once midnight has passed
+          const today = todayUtcDay();
           const plotRotations = await tx.query.cropRotations.findMany({
             where: { plotId: id },
             with: { recurrence: true, crop: { with: { family: true } } },
