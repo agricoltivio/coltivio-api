@@ -328,8 +328,8 @@ export const membershipExpiryNotificationTypeEnum = pgEnum("membership_expiry_no
   "membership_ended", // day +30, sent via cron
 ]);
 
-// No RLS needed — managed via db.admin only
-export const membershipExpiryNotifications = pgTable(
+// Managed via db.admin only: RLS on without policies, so no client role can read or write it
+export const membershipExpiryNotifications = pgTable.withRLS(
   "membership_expiry_notifications",
   {
     id: uuid().primaryKey().defaultRandom(),

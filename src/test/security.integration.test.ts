@@ -662,3 +662,35 @@ describe("Membership gating", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("Database role privileges", () => {
+  it("the anon role has no rights on any table in public, also for tables created later", async () => {
+    const sql = getAdminSql();
+    const tablesWithAnonRights = await sql<{ table_name: string }[]>`
+      SELECT c.relname AS table_name
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+        AND (has_table_privilege('anon', c.oid, 'SELECT') OR has_table_privilege('anon', c.oid, 'INSERT')
+          OR has_table_privilege('anon', c.oid, 'UPDATE') OR has_table_privilege('anon', c.oid, 'DELETE'))`;
+    expect(tablesWithAnonRights).toEqual([]);
+
+    // Default privileges: a new table of the migration role gets no rights for anon either
+    await sql`CREATE TABLE public.anon_privilege_probe (id int)`;
+    try {
+      const [probe] = await sql<{ anon_select: boolean }[]>`
+        SELECT has_table_privilege('anon', 'public.anon_privilege_probe', 'SELECT') AS anon_select`;
+      expect(probe.anon_select).toBe(false);
+    } finally {
+      await sql`DROP TABLE public.anon_privilege_probe`;
+    }
+  });
+
+  it("every table in public has RLS on", async () => {
+    const sql = getAdminSql();
+    const tablesWithoutRls = await sql<{ table_name: string }[]>`
+      SELECT c.relname AS table_name
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity`;
+    expect(tablesWithoutRls).toEqual([]);
+  });
+});
