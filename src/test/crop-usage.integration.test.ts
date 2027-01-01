@@ -158,6 +158,23 @@ describe("Plot usage code derived from the active crop rotation", () => {
     expect((await getPlot(jwt, plot.id)).usage).toBeNull();
   });
 
+  it("still counts a rotation on its last day", async () => {
+    const { jwt } = await createUserWithFarm();
+    const plot = await createPlot(jwt);
+    const crop = await createCrop(jwt, { name: "Kunstwiese", category: "grass", usage: 601 });
+    // Today in Swiss time, the day the API compares with; a rotation ending today must still be the current one
+    // after midnight (it used to be compared with the current time, so it dropped out during its last day)
+    const swissToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich" }).format(new Date());
+    const tenDaysAgo = new Date(`${swissToday}T00:00:00Z`);
+    tenDaysAgo.setUTCDate(tenDaysAgo.getUTCDate() - 10);
+    await createCropRotation(jwt, plot.id, crop.id, {
+      fromDate: tenDaysAgo.toISOString().slice(0, 10),
+      toDate: swissToday,
+      usage: 601,
+    });
+    expect((await getPlot(jwt, plot.id)).usage).toBe(601);
+  });
+
   it("picks the rotation covering today, not the one with the latest start", async () => {
     const { jwt } = await createUserWithFarm();
     const plot = await createPlot(jwt);

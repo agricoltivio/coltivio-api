@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { Crop } from "../crops/crops";
 import { RlsDb, Transaction } from "../db/db";
 import { CodedError } from "../errors";
+import { todayUtcDay } from "../animals/animals";
 import { cropRotationYearlyRecurrences, cropRotations, farmIdColumnValue } from "../db/schema";
 
 export type CropRotation = typeof cropRotations.$inferSelect & {
@@ -290,9 +291,10 @@ export function cropRotationsApi(rlsDb: RlsDb) {
         if (onlyCurrent) {
           // Group by plotId and get the current rotation for each plot
           const byPlot = new Map<string, CropRotationWithRecurrenceResult>();
-          const now = new Date();
+          // Date-only columns: compare with today as a day, so a rotation still counts on its last day
+          const today = todayUtcDay();
           for (const rotation of result) {
-            if (rotation.fromDate <= now && rotation.toDate >= now) {
+            if (rotation.fromDate <= today && rotation.toDate >= today) {
               byPlot.set(rotation.plotId, rotation);
             }
           }
